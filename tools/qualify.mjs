@@ -1,7 +1,7 @@
 // The scripted probe moves its cameras independently of the wearer.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync, spawn } from "node:child_process";
 import { join } from "node:path";
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { checkHandoff, restoreHandoff } from "./quest-handoff.mjs";
 
 import { createHash } from "node:crypto";
@@ -55,13 +55,36 @@ export function probePid(shell, id) {
   }
 }
 
-export function qualifyConsumer({ target, probe, complete, report }) {
+// A consumer can extend the run for a soak or request one sleep/wake
+// after an application marker. Neither option accepts arbitrary ADB commands.
+export function qualifyConsumer({ target, probe, complete, report, timeoutMs = 55000, sleepAfter }) {
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 720000)
+    throw Error("Expected a bounded session of at most 12 minutes");
+  if (sleepAfter !== undefined && (typeof sleepAfter !== "string" || !sleepAfter))
+    throw Error("Invalid sleep marker");
   const id = consumerId(probe.name);
   if (!complete || typeof complete !== "string" || typeof report !== "function")
     throw Error("Provide a completion marker and report function");
   const digest = createHash("sha256").update(readFileSync(probe.apk)).digest("hex");
   if (digest !== probe.sha256) throw Error("Scripted APK changed since packaging");
-  return session({ android: true, target, apk: probe.apk }, { id, complete, report });
+  return session({ android: true, target, apk: probe.apk }, { id, complete, report, timeoutMs, sleepAfter });
+}
+
+export function qualifyDesktop({ target, executable, complete, report }) {
+  if (!complete || typeof complete !== "string" || typeof report !== "function")
+    throw Error("Provide a completion marker and report function");
+  return session({ android: false, target, executable }, { complete, report });
+}
+
+export function sleepWake(shell, sleep = Bun.sleepSync) {
+  try {
+    shell("input", "keyevent", "KEYCODE_SLEEP");
+    sleep(2500);
+    if (!/mWakefulness=(Asleep|Dozing)/.test(shell("dumpsys", "power")))
+      throw Error("Headset did not suspend");
+  } finally {
+    shell("input", "keyevent", "KEYCODE_WAKEUP");
+  }
 }
 
 export function qualify(options) {
@@ -99,24 +122,51 @@ function session({ android, target, executable, apk }, consumer) {
     if (failure.test(log)) throw Error("Probe failed. See " + output + ".log");
   };
   function standalone() {
+    let stream;
+    let slept = false;
     try {
       shell("am", "start", "-S", "-n", id + "/dev.exact.quest.QuestActivity");
-      const until = performance.now() + 55000;
+      const until = performance.now() + (consumer?.timeoutMs ?? 55000);
       let pid;
       while (performance.now() < until) {
         Bun.sleepSync(800);
         pid ||= probePid(shell, id);
         if (!pid) continue;
-        const log = call(["logcat", "-d", "--pid=" + pid, "-v", "raw", "-s",
-          "exact-xr:I", "AndroidRuntime:E", "Validation:E", "vulkan:W"]);
-        record(log);
+        const tags = ["exact-xr:I", "AndroidRuntime:E", "Validation:E", "vulkan:W"];
+        let log;
+        if (consumer?.timeoutMs > 55000) {
+          // The Android log ring can wrap many times during a long run.
+          const file = output + ".metrics";
+          if (!stream) {
+            const fd = openSync(file, "wx");
+            try {
+              stream = spawn(adb, ["-s", serial, "logcat", "--pid=" + pid, "-v", "epoch",
+                "-T", "10000", "-s", ...tags, "VrApi:I"],
+                {stdio:["ignore",fd,"inherit"], windowsHide:true});
+            } finally { closeSync(fd); }
+          }
+          log = readFileSync(file, "utf8");
+          if (probePid(shell, id) !== pid && !log.includes(consumer.complete))
+            throw Error("Long-running probe stopped unexpectedly");
+        } else {
+          log = call(["logcat", "-d", "--pid=" + pid, "-v", "raw", "-s", ...tags]);
+        }
+        if (!stream || failure.test(log) || log.includes(consumer.complete)) record(log);
+        if (consumer?.sleepAfter && !slept && log.includes(consumer.sleepAfter)) {
+          if (!activity().includes(" " + id + "/")) throw Error("Probe lost foreground before sleep");
+          sleepWake(shell);
+          slept = true;
+        }
         if (consumer) {
-          if (log.includes(consumer.complete)) return consumer.report(log);
+          if (log.includes(consumer.complete)) {
+            if (consumer.sleepAfter && !slept) throw Error("Missing sleep marker");
+            return consumer.report(log);
+          }
         } else if (log.includes("Standalone Vulkan tracking complete")) return report(log);
       }
       throw Error("Scripted session timed out");
     } finally {
-      shell("am", "force-stop", id);
+      try { stream?.kill(); } finally { shell("am", "force-stop", id); }
     }
   }
   function desktop() {
@@ -126,6 +176,10 @@ function session({ android, target, executable, apk }, consumer) {
     const log = (result.stdout || "") + (result.stderr || "");
     record(log);
     if (result.status !== 0) throw result.error || Error("Desktop probe failed. See " + output + ".log");
+    if (consumer) {
+      if (!log.includes(consumer.complete)) throw Error("Incomplete desktop session");
+      return consumer.report(log);
+    }
     return report(log);
   }
   checkHandoff(shell);
