@@ -1,6 +1,6 @@
 # Exact3 VR
 
-An experimental OpenXR host for Exact3 games on standalone Quest 3 and Windows x64. Cargo fetches [unmodified Exact3](https://github.com/expo/exact3/commit/db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7) directly. You can build this workspace without a sibling engine checkout or a game repository.
+An experimental OpenXR host for Exact3 games on standalone Quest 3 and Windows x64. Cargo fetches [unmodified Exact3](https://github.com/expo/exact3/commit/c59c4965a17357dba379346e64f1151d8fc6768f) directly. You can build this workspace without a sibling engine checkout or a game repository.
 
 The [tracking room](crates/host/examples/tracking) feeds head and controller samples through an Exact3 simulation and renders two views of the same tick. The pictures below are Windows Vulkan readbacks with synthetic poses.
 
@@ -77,8 +77,11 @@ the working tree into a new target/compat-* directory, refreshes both
 dependency graphs there and runs the local suite plus Windows offscreen
 rendering. It prints the candidate SHA and leaves the copy for inspection.
 It does not update your pins, publish anything or run a device test.
-For adoption, update both manifests and locks together, then qualify the
-consumer and headset separately.
+To adopt a tested commit, run `bun tools/vr.mjs upgrade EXACT3_SHA` from a clean SDK
+checkout. Use the full lowercase SHA. Review both Cargo manifests and lockfiles,
+run `bun tools/vr.mjs check` and qualify consumers and hardware separately.
+If resolution or locked verification fails, the command restores the original
+manifests and locks. It never commits, tags or publishes.
 
 ## Start a game
 
@@ -92,7 +95,7 @@ vr = ["dep:host"]
 
 [dependencies]
 host = { package = "exact-game-quest-vulkan", path = "../exact3-vr/crates/host", optional = true }
-exact-game-core = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
+exact-game-core = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
 ```
 
 - [Input](crates/xr) works on its own. Register `exact_game_xr::list()`, insert an `XrInput` resource, queue each sample, then call `XrFrame::read` in the tick. See the [room simulation](crates/host/examples/tracking/room.rs).

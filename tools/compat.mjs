@@ -1,7 +1,8 @@
+import { upgradeSdk } from "./upgrade.mjs";
 // Exercise a candidate engine in a private copy. Never change the caller's
 // manifests, lockfiles or regular build products.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 process.chdir(resolve(import.meta.dir, ".."));
@@ -25,18 +26,7 @@ delete process.env.CARGO_TARGET_DIR;
 function run(cmd, ...args) {
   execFileSync(cmd,args,{stdio:"inherit",windowsHide:true});
 }
-for (const path of ["Cargo.toml","examples/hello-vr/Cargo.toml"]) {
-  const src = readFileSync(path,"utf8");
-  if (!src.includes(engine)) throw Error("Missing upstream dependency in " + path);
-  const next = src.split("\n").map(line => {
-    if (!line.includes(engine)) return line;
-    if (!/rev = "[a-f0-9]{40}"/.test(line)) throw Error("Unpinned dependency in " + path);
-    return line.replace(/rev = "[a-f0-9]{40}"/, 'rev = "' + revision + '"');
-  }).join("\n");
-  writeFileSync(path,next);
-  // Let Cargo update only what the new sources require.
-  run("cargo","tree","--manifest-path",path,"--depth","0");
-}
+upgradeSdk(revision);
 run(process.execPath,"tools/check.mjs");
 if (process.platform === "win32") {
   run(process.execPath,"tools/tracking.mjs","--offscreen");

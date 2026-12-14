@@ -8,17 +8,17 @@ version = "0.1.0"
 license = "MIT"
 
 [workspace.dependencies]
-exact-game-host = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
-exact-game-android = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
-exact-game-android-surface-ffi = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
+exact-game-host = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
+exact-game-android = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
+exact-game-android-surface-ffi = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
 exact-game-xr = { path = "crates/xr" }
-exact-game-core = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
-exact-game-data = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
-exact-game-replay = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
-exact-gpu-device = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
-exact-gpu-vulkan = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
-exact-gpu-bake = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
-exact-gpu-manifest = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
+exact-game-core = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
+exact-game-data = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
+exact-game-replay = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
+exact-gpu-device = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
+exact-gpu-vulkan = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
+exact-gpu-bake = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
+exact-gpu-manifest = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
 
 [profile.dev]
 opt-level = 1

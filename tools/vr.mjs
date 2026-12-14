@@ -45,6 +45,7 @@ if (import.meta.main) {
     quest:workshop("quest"),
     "quest-check":{...workshop("quest-check"),usage:"[--unworn]",accept:unworn},
     "pcvr-check":{steps:[["tools/tracking.mjs","--tracking","--scripted"]],usage:"[--unworn]",accept:unworn},
+    upgrade:{steps:[["tools/upgrade.mjs"]],usage:"EXACT3_SHA",accept:a=>a.length===1 && /^[a-f0-9]{40}$/.test(a[0])},
     compat:{steps:[["tools/compat.mjs"]],usage:"[full Exact3 commit]",accept:a=>a.length===1 && /^[a-f0-9]{40}$/.test(a[0])},
     handoff:handoff("tools/quest-handoff.mjs"),
   }});
