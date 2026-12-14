@@ -45,3 +45,17 @@ and uninstall procedure. The game supplies the completion string and a
 synchronous report function that rejects missing checkpoints or errors.
 Use a validation layer for correctness runs. Keep performance samples from
 validation builds separate.
+
+For longer Android probes set `timeoutMs` on `qualifyConsumer` (maximum
+720000). Over 55 seconds the driver streams process-filtered logcat with
+epoch timestamps and VrApi rows under target/qualification to survive log
+rotation. Pass `sleepAfter` with a unique in-app progress marker to request
+one sleep and wake. The driver checks power state. The consumer must also
+verify focus loss, return and progress in its report.
+
+On Windows, stage the OpenXR loader and call
+`qualifyDesktop({ target, executable, complete, report })` with a dedicated
+probe executable. The driver requires Virtual Desktop, passes
+`--tracking --unworn`, requests validation and enforces a 60-second timeout.
+The same USB handoff and unworn rules apply. Keep the headset off until
+physical detection and Guardian have been checked again.

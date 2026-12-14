@@ -65,7 +65,7 @@ test("retain the recovery command on disconnect and still try to release proximi
 });
 
 import { consumerId, quest } from "../android/build.mjs";
-import { qualifyConsumer } from "./qualify.mjs";
+import { qualifyConsumer, sleepWake } from "./qualify.mjs";
 
 test("consumer builds cannot replace a game or launch during packaging", async () => {
   const options = { consumer: "example", id: consumerId("example"), scripted: true, vulkanManifest: "test" };
@@ -80,4 +80,24 @@ test("consumer builds cannot replace a game or launch during packaging", async (
 test("a replaced build fails before any device calls", () => {
   const probe = { name: "example", apk: import.meta.path, sha256: "stale" };
   expect(() => qualifyConsumer({ probe, complete: "done", report() {} })).toThrow("changed");
+});
+
+test("sleep checks always send wake, including on a failed power query", () => {
+  for (const state of ["Asleep", "Dozing", "Awake", "offline"]) {
+    const keys = [];
+    const act = () => sleepWake((...args) => {
+      if (args[0] === "input") return keys.push(args.at(-1));
+      if (state === "offline") throw Error(state);
+      return "mWakefulness=" + state;
+    }, () => {});
+    if (["Asleep", "Dozing"].includes(state)) act();
+    else expect(act).toThrow();
+    expect(keys).toEqual(["KEYCODE_SLEEP", "KEYCODE_WAKEUP"]);
+  }
+});
+
+test("consumer limits reject unbounded checks before accessing the device", () => {
+  for (const timeoutMs of [0, NaN, Infinity, 720001])
+    expect(() => qualifyConsumer({timeoutMs})).toThrow("bounded");
+  expect(() => qualifyConsumer({sleepAfter:""})).toThrow("marker");
 });
