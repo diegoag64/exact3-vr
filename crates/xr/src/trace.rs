@@ -5,6 +5,7 @@ use exact_game_data::{Reader, Writer};
 use std::io::{self, ErrorKind::InvalidData, Read, Write};
 
 const MAGIC: &[u8; 8] = b"ExactXR\x01";
+const SIMULATOR_MAGIC: &[u8; 8] = b"ExactXR\x02";
 const MAX_RECORD: usize = 4096;
 /// Stop at a reproducible prefix instead of overwriting the initial state.
 pub const MAX_FRAMES: usize = 108_000;
@@ -71,15 +72,44 @@ fn read<T: Data>(source: &mut impl Read) -> io::Result<Option<T>> {
     Ok(Some(value))
 }
 
+// The headset keeps writing v1. Only desktop traces need guide visibility.
+#[derive(Clone, Data)]
+struct SimulatorFrame {
+    frame: Frame,
+    guides: bool,
+}
+
+fn header(out: &mut impl Write, magic: &[u8; 8], application: &str, build: &str) -> io::Result<()> {
+    out.write_all(magic)?;
+    write(out, &application.to_owned())?;
+    write(out, &build.to_owned())
+}
+
+pub struct SimulatorRecording<W> {
+    out: W,
+    progress: Progress,
+}
+impl<W: Write> SimulatorRecording<W> {
+    pub fn new(mut out: W, application: &str, build: &str) -> io::Result<Self> {
+        header(&mut out, SIMULATOR_MAGIC, application, build)?;
+        Ok(Self {
+            out,
+            progress: Progress::default(),
+        })
+    }
+    pub fn append(&mut self, frame: Frame, guides: bool) -> io::Result<()> {
+        self.progress.accept(&frame)?;
+        write(&mut self.out, &SimulatorFrame { frame, guides })
+    }
+}
+
 pub struct Recording<W> {
     out: W,
     progress: Progress,
 }
 impl<W: Write> Recording<W> {
     pub fn new(mut out: W, application: &str, build: &str) -> io::Result<Self> {
-        out.write_all(MAGIC)?;
-        write(&mut out, &application.to_owned())?;
-        write(&mut out, &build.to_owned())?;
+        header(&mut out, MAGIC, application, build)?;
         Ok(Self {
             out,
             progress: Progress::default(),
@@ -93,6 +123,7 @@ impl<W: Write> Recording<W> {
 
 pub struct Replay<R> {
     source: R,
+    simulator: bool,
     progress: Progress,
     pub build: String,
 }
@@ -100,19 +131,32 @@ impl<R: Read> Replay<R> {
     pub fn new(mut source: R, application: &str) -> io::Result<Self> {
         let mut magic = [0; 8];
         source.read_exact(&mut magic)?;
-        if &magic != MAGIC || read::<String>(&mut source)?.as_deref() != Some(application) {
+        let simulator = &magic == SIMULATOR_MAGIC;
+        if (!simulator && &magic != MAGIC)
+            || read::<String>(&mut source)?.as_deref() != Some(application)
+        {
             return Err(io::Error::new(InvalidData, "incompatible XR recording"));
         }
         let build = read(&mut source)?.ok_or(InvalidData)?;
         Ok(Self {
             source,
+            simulator,
             progress: Progress::default(),
             build,
         })
     }
     pub fn next_frame(&mut self) -> io::Result<Option<Frame>> {
-        let frame = read(&mut self.source)?;
-        if let Some(f) = &frame {
+        Ok(self.next_with_guides()?.map(|(frame, _)| frame))
+    }
+
+    /// Legacy and headset traces have no simulator overlays.
+    pub fn next_with_guides(&mut self) -> io::Result<Option<(Frame, bool)>> {
+        let frame = if self.simulator {
+            read::<SimulatorFrame>(&mut self.source)?.map(|s| (s.frame, s.guides))
+        } else {
+            read::<Frame>(&mut self.source)?.map(|f| (f, false))
+        };
+        if let Some((f, _)) = &frame {
             self.progress.accept(f)?
         }
         Ok(frame)

@@ -16,6 +16,13 @@ openxr = { version = "0.22", default-features = false, features = ["loaded"] }
 [target.'cfg(target_os = "android")'.dependencies]
 jni-sys = "0.3"
 
+[features]
+simulator = ["dep:windows-sys", "dep:png"]
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", optional = true, features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+png = { version = "0.18", optional = true }
+
 [dev-dependencies]
 exact-gpu-manifest.workspace = true
 
