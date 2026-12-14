@@ -63,3 +63,21 @@ test("retain the recovery command on disconnect and still try to release proximi
   expect(() => withHandoff(fail, journal, () => {}, () => {})).toThrow("disconnected");
   expect(state()).toEqual(["1", true, "0"]);
 });
+
+import { consumerId, quest } from "../android/build.mjs";
+import { qualifyConsumer } from "./qualify.mjs";
+
+test("consumer builds cannot replace a game or launch during packaging", async () => {
+  const options = { consumer: "example", id: consumerId("example"), scripted: true, vulkanManifest: "test" };
+  expect(options.id).toBe("dev.exact3vr.script.consumer.example");
+  for (const name of ["", "../test", "test.name", "bad name", undefined])
+    expect(() => consumerId(name)).toThrow();
+  for (const bad of [{ run: true }, { id: "dev.example" }, { scripted: false }, { examplePackage: "demo" }])
+    await expect(quest({ ...options, ...bad })).rejects.toThrow("isolated");
+  await expect(quest({ id: options.id, vulkanManifest: "test" })).rejects.toThrow("Reserved");
+});
+
+test("a replaced build fails before any device calls", () => {
+  const probe = { name: "example", apk: import.meta.path, sha256: "stale" };
+  expect(() => qualifyConsumer({ probe, complete: "done", report() {} })).toThrow("changed");
+});

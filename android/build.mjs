@@ -11,14 +11,27 @@ import { join, resolve, dirname } from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 
+// A game probe always gets a dedicated application ID and build directory.
+export function consumerId(name) {
+  if (typeof name !== "string" || !/^[a-z][a-z0-9_]{0,48}$/.test(name))
+    throw Error("Expected a simple lowercase probe name");
+  return "dev.exact3vr.script.consumer." + name;
+}
+
 export async function quest({
   id, title, library, performanceLog = false, run = false,
-  vulkanManifest, examplePackage, cargoFeatures = [], defaultFeatures = true, scripted = false,
+  vulkanManifest, examplePackage, cargoFeatures = [], defaultFeatures = true, scripted = false, consumer,
 }) {
   if (!vulkanManifest) throw Error("Supply a baked Vulkan manifest");
-  if (scripted && (run || examplePackage !== "exact-game-quest-vulkan" ||
-      id !== "dev.exact3vr.script.tracking"))
+  if (consumer !== undefined) {
+    if (!scripted || run || examplePackage || id !== consumerId(consumer))
+      throw Error("Consumer probes must be isolated scripted builds");
+  } else if (scripted && (run || examplePackage !== "exact-game-quest-vulkan" ||
+      id !== "dev.exact3vr.script.tracking")) {
     throw Error("Scripted motion requires an isolated Vulkan tracking probe");
+  } else if (!scripted && id?.startsWith("dev.exact3vr.script.")) {
+    throw Error("Reserved probe application ID");
+  }
   if (!/^[a-z][a-z0-9_.]+$/i.test(id) || !/^[a-z0-9_]+$/.test(library))
     throw Error("Invalid Android package or library");
   const win = process.platform === "win32";
@@ -39,7 +52,7 @@ export async function quest({
   const android = join(newest(join(sdk, "platforms")), "android.jar");
   const java = (name) => join(jdk, "bin", name + (win ? ".exe" : ""));
   const tool = (name) => join(tools, name + (win ? ".exe" : ""));
-  const out = resolve("target/quest-vulkan"),
+  const out = resolve(consumer ? "target/probe-" + consumer : "target/quest-vulkan"),
     libs = join(out, "lib/arm64-v8a");
   mkdirSync(libs, { recursive: true });
   const env = { ...process.env, EXACT_VK_SCRIPTED: scripted ? "1" : "0" };
@@ -211,7 +224,9 @@ export async function quest({
         !text.includes("uses-feature-not-required: name='android.hardware.vr.headtracking'"))
       throw Error("Check the signed probe package and optional head tracking");
   }
-  console.log(join(out, "game.apk"));
+  const apk = join(out, "game.apk");
+  console.log(apk);
+  if (consumer) return { name: consumer, apk, sha256: createHash("sha256").update(readFileSync(apk)).digest("hex") };
   if (run) {
     const adb = join(sdk, "platform-tools", win ? "adb.exe" : "adb");
     call(adb, ["install", "-r", "game.apk"]);

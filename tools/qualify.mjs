@@ -1,8 +1,11 @@
 // The scripted probe moves its cameras independently of the wearer.
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { checkHandoff, restoreHandoff } from "./quest-handoff.mjs";
+
+import { createHash } from "node:crypto";
+import { consumerId } from "../android/build.mjs";
 
 const pause = "debug.oculus.guardian_pause";
 const failure = /FATAL EXCEPTION|panicked|tracking failed|Vulkan validation: ERROR|Validation Error|VUID-/;
@@ -52,7 +55,20 @@ export function probePid(shell, id) {
   }
 }
 
-export function qualify({ android, target, executable, apk }) {
+export function qualifyConsumer({ target, probe, complete, report }) {
+  const id = consumerId(probe.name);
+  if (!complete || typeof complete !== "string" || typeof report !== "function")
+    throw Error("Provide a completion marker and report function");
+  const digest = createHash("sha256").update(readFileSync(probe.apk)).digest("hex");
+  if (digest !== probe.sha256) throw Error("Scripted APK changed since packaging");
+  return session({ android: true, target, apk: probe.apk }, { id, complete, report });
+}
+
+export function qualify(options) {
+  return session(options);
+}
+
+function session({ android, target, executable, apk }, consumer) {
   const serial = process.env.ANDROID_SERIAL;
   if (!serial || !/^[\w.:-]+$/.test(serial)) throw Error("Set ANDROID_SERIAL for one Quest 3");
   const adb = join(process.env.ANDROID_HOME, "platform-tools", process.platform === "win32" ? "adb.exe" : "adb");
@@ -76,7 +92,7 @@ export function qualify({ android, target, executable, apk }) {
     clear: () => unlinkSync(pending),
   };
   const name = "two-pass";
-  const id = "dev.exact3vr.script.tracking";
+  const id = consumer?.id ?? "dev.exact3vr.script.tracking";
   const output = join(dir, (android ? "quest-" : "windows-") + name + "-" + Date.now());
   const record = log => {
     writeFileSync(output + ".log", log);
@@ -94,7 +110,9 @@ export function qualify({ android, target, executable, apk }) {
         const log = call(["logcat", "-d", "--pid=" + pid, "-v", "raw", "-s",
           "exact-xr:I", "AndroidRuntime:E", "Validation:E", "vulkan:W"]);
         record(log);
-        if (log.includes("Standalone Vulkan tracking complete")) return report(log);
+        if (consumer) {
+          if (log.includes(consumer.complete)) return consumer.report(log);
+        } else if (log.includes("Standalone Vulkan tracking complete")) return report(log);
       }
       throw Error("Scripted session timed out");
     } finally {
