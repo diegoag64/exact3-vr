@@ -11,6 +11,8 @@ crate-type = ["rlib", "cdylib"]
 exact-game-core.workspace = true
 exact-game-data.workspace = true
 exact-game-xr.workspace = true
+
+[target.'cfg(any(windows, target_os = "android"))'.dependencies]
 exact-vr-blocks = { path = "../../crates/blocks" }
 exact-game-quest-vulkan = { path = "../../crates/host", features = ["simulator"] }
 exact-gpu-manifest.workspace = true

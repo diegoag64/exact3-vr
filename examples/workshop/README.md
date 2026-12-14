@@ -7,8 +7,9 @@ checkout. Keep hello-vr for the smallest optional dependency example.
 
 From the repository root with the [build prerequisites](../../README.md)
 installed, run `bun tools/workshop.mjs check` on Windows x64. This bakes
-the shared box shader, grabs and moves the cube, releases it and uses the
-reset sign. The simulator records private input under target, checks state
+the shared box shader, grabs the cube, interrupts focus, re-grabs it,
+moves it across the table, releases it and uses the reset sign. The
+simulator records private input under target, checks state
 on every replayed frame and compares the two final PNGs. No headset,
 OpenXR runtime or audio device is needed for this check.
 
@@ -38,7 +39,9 @@ It cannot verify tactile feedback or headset comfort.
 ## Change the interaction
 
 Start with [game.rs](src/game.rs). Board is an Exact3 resource. Its tick
-reads queued XR edges, assigns a single owner and cancels on tracking loss.
+reads queued XR edges, assigns a single owner and cancels on tracking or
+focus loss. A cancelled grab returns the cube home without a release sound
+or pulse. Release the grip before grabbing again.
 [scene.rs](src/scene.rs) draws the corresponding world-space panel and
 objects. Adjust [play.xr](play.xr) and the hostless tests together. Inspect
 a changed digest before updating the device assertion in [lib.rs](src/lib.rs).

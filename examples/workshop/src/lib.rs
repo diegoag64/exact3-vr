@@ -1,19 +1,27 @@
 #![deny(unsafe_op_in_unsafe_fn)]
+#[cfg(any(windows, target_os = "android", test))]
 mod audio;
+#[cfg(any(windows, target_os = "android", test))]
 mod game;
+#[cfg(any(windows, target_os = "android"))]
 mod scene;
 #[cfg(windows)]
 mod simulator;
 #[cfg(windows)]
 pub use simulator::desktop;
 
-use exact_game_quest_vulkan::{self as host, Headset};
-use exact_game_xr::XrHand;
-use exact_gpu_device::ShaderKey;
-use exact_vr_blocks::{frames, Output};
-use std::sync::{atomic::Ordering::Relaxed, Arc};
+#[cfg(any(windows, target_os = "android"))]
+use {
+    exact_game_quest_vulkan::{self as host, Headset},
+    exact_game_xr::XrHand,
+    exact_gpu_device::ShaderKey,
+    exact_vr_blocks::{frames, Output},
+    std::sync::{atomic::Ordering::Relaxed, Arc},
+};
+#[cfg(any(windows, target_os = "android"))]
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+#[cfg(any(windows, target_os = "android"))]
 fn key(bytes: &[u8]) -> Result<ShaderKey> {
     let bundle = exact_gpu_manifest::decode_vulkan_manifest(bytes)?;
     let [shader] = bundle.as_slice() else {
@@ -22,6 +30,7 @@ fn key(bytes: &[u8]) -> Result<ShaderKey> {
     Ok(shader.reflection.key)
 }
 
+#[cfg(any(windows, target_os = "android"))]
 pub fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
     let scripted = option_env!("EXACT_VK_SCRIPTED") == Some("1");
     #[cfg(windows)]
@@ -53,7 +62,7 @@ pub fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
                 return Ok(None);
             }
             if epoch != Some(pair.focus_epoch) {
-                session.clock = Default::default();
+                session.focus_changed();
                 epoch = Some(pair.focus_epoch);
             }
             let time = if scripted {

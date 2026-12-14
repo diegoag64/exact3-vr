@@ -21,7 +21,7 @@ impl Application for Desktop {
         "workshop-v1"
     }
     fn focus(&mut self, _: bool) {
-        self.session.clock = Default::default();
+        self.session.focus_changed();
     }
     fn update(&mut self, time: i64, input: XrInput, _: bool) -> Result<()> {
         if self.session.update(input, time)?.is_some() {

@@ -1,8 +1,7 @@
 //! A short decaying chime. The game thread only publishes a trigger.
-use std::sync::{
-    atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
-    Arc,
-};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+#[cfg(any(windows, target_os = "android"))]
+use std::sync::Arc;
 #[derive(Default)]
 pub struct Bell {
     pub hit: AtomicBool,
