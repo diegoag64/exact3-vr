@@ -8,6 +8,10 @@ The [tracking room](crates/host/examples/tracking) feeds head and controller sam
 | --- | --- |
 | ![Left view of the tracking room](docs/tracking-0.png) | ![Right view of the tracking room](docs/tracking-1.png) |
 
+For an interactive game start with [Workshop](examples/workshop). Grab a
+block, carry it, and point at a physical reset sign. The starter includes
+audio, haptic requests and checked simulator replay.
+
 ## Start without a headset
 
 Install Rust via rustup, the platform C++ build tools and Bun. [rust-toolchain.toml](rust-toolchain.toml) selects the compiler and Android target. Run from this checkout.

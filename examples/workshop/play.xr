@@ -1,0 +1,25 @@
+# Pick up the striped block, carry it across the table, place and reset.
+head aim 0 1.44 -0.61
+step 4
+expect ready
+right at 0.14 1.36 -0.46
+step 2
+right grip on
+step 4
+expect held
+right at -0.14 1.52 -0.46
+step 6
+right grip off
+step 4
+expect placed
+right at 0.2 1.28 -0.37
+right aim 0 1.63 -0.93
+step 3
+right trigger on
+step 4
+expect ready
+right trigger off
+right at 0.28 1.31 -0.43
+left at -0.28 1.31 -0.43
+step 3
+expect ready

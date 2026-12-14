@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/xr", "crates/host", "crates/blocks"]
+members = ["crates/xr", "crates/host", "crates/blocks", "examples/workshop"]
 resolver = "2"
 
 [workspace.package]
@@ -8,6 +8,9 @@ version = "0.1.0"
 license = "MIT"
 
 [workspace.dependencies]
+exact-game-host = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
+exact-game-android = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
+exact-game-android-surface-ffi = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
 exact-game-xr = { path = "crates/xr" }
 exact-game-core = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
 exact-game-data = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
