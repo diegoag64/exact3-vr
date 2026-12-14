@@ -24,6 +24,7 @@ windows-sys = { version = "0.61.2", optional = true, features = ["Win32_Foundati
 png = { version = "0.18", optional = true }
 
 [dev-dependencies]
+exact-vr-blocks = { path = "../blocks" }
 exact-gpu-manifest.workspace = true
 
 [target.'cfg(not(target_os = "android"))'.dev-dependencies]

@@ -164,6 +164,7 @@ dependencies = [
  "exact-gpu-device",
  "exact-gpu-manifest",
  "exact-gpu-vulkan",
+ "exact-vr-blocks",
  "jni-sys 0.3.1",
  "openxr",
  "png",
@@ -231,6 +232,15 @@ dependencies = [
  "exact-gpu-manifest",
  "gpu-allocator",
  "raw-window-handle",
+]
+
+[[package]]
+name = "exact-vr-blocks"
+version = "0.1.0"
+dependencies = [
+ "exact-game-core",
+ "exact-game-xr",
+ "exact-gpu-device",
 ]
 
 [[package]]
