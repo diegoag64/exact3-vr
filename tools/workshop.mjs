@@ -1,16 +1,16 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
-import { resolve, join, basename } from "node:path";
-import { consumerId, quest } from "../android/build.mjs";
+import { resolve, join } from "node:path";
+import { quest } from "../android/build.mjs";
+import { workshopApp } from "./workshop-app.mjs";
 import { qualifyConsumer } from "./qualify.mjs";
 import { stagePcVr } from "./pcvr.mjs";
 
 const [mode="check",...args] = process.argv.slice(2);
 const sdk = resolve(import.meta.dir,"..");
 const project = args[0] === "--project" ? args.splice(0,2)[1] : undefined;
-const name = project ? basename(project) : "workshop";
-if (!/^[a-z][a-z0-9_]{0,38}$/.test(name)) throw Error("Invalid project name");
 const scripted = mode === "quest-check";
+const { name, id, consumer } = workshopApp(project, scripted);
 const unworn = scripted && args.length === 1 && args[0] === "--unworn";
 if (!["sim","check","pcvr","pcvr-build","quest","quest-check"].includes(mode) ||
     (args.length && !unworn && mode !== "sim"))
@@ -29,8 +29,7 @@ const run = (...cmd) => {
 const cargo = ["--locked","-j4","--target-dir",target];
 run("cargo","run",...cargo,"--manifest-path",join(sdk,"Cargo.toml"),"-p","exact-game-quest-vulkan","--example","vk_bake","--",bundle);
 if (mode === "quest" || scripted) {
-  const consumer = scripted ? name : undefined;
-  const probe = await quest({id:scripted ? consumerId(consumer) : "dev.exact3vr."+name,
+  const probe = await quest({id,
     title:scripted ? "Unworn workshop check" : name, library:"vr_workshop",
     cargoPackage:"vr-workshop",vulkanManifest:bundle,consumer,scripted});
   if (unworn) qualifyConsumer({target,probe,complete:"Workshop closed",report(log) {

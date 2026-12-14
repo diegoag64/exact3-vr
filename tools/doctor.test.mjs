@@ -4,6 +4,20 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pins, discover, androidPlatform } from "./doctor.mjs";
 import { handoff, unworn } from "./vr.mjs";
+import { workshopApp } from "./workshop-app.mjs";
+
+test("a generated game cannot replace an SDK app or its probe", () => {
+  expect(workshopApp().id).toBe("dev.exact3vr.workshop");
+  expect(workshopApp(undefined, true).id).toBe("dev.exact3vr.script.consumer.workshop");
+  for (const name of ["tracking", "workshop", "kitchen", "x".repeat(39)]) {
+    const root = join("games", name);
+    expect(workshopApp(root).id).toBe("dev.exact3vr.games." + name);
+    expect(workshopApp(root, true)).toEqual({
+      name, consumer: "game_" + name, id: "dev.exact3vr.script.consumer.game_" + name,
+    });
+  }
+  expect(() => workshopApp("Invalid-Name")).toThrow("lowercase");
+});
 
 test("check all Exact3 revisions across consumer and host manifests",()=>{
   const root = mkdtempSync(join(tmpdir(),"vr-doctor-"));

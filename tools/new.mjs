@@ -1,14 +1,13 @@
 // Start a separate project at a published, immutable SDK revision.
 import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve, basename } from "node:path";
+import { join, resolve } from "node:path";
+import { workshopApp } from "./workshop-app.mjs";
 import { execFileSync } from "node:child_process";
 import { pins } from "./doctor.mjs";
 const [folder,...extra]=process.argv.slice(2);
 if (!folder || extra.length) throw Error("Provide a new project directory");
 const target=resolve(folder);
-const name=basename(target);
-if (!/^[a-z][a-z0-9_]{0,38}$/.test(name) || name==="workshop")
-  throw Error("Choose a new lowercase directory name with letters, numbers or underscores");
+const { name } = workshopApp(target);
 const root=resolve(import.meta.dir,"..");
 const git=(...args)=>execFileSync("git",args,{cwd:root,windowsHide:true,encoding:"utf8"}).trim();
 const revision=git("rev-parse","HEAD");

@@ -41,7 +41,10 @@ To make a separate game from a published checkout, run
 generator refuses existing directories and copies the editable Workshop
 source, play script, license and toolchain. It writes a standalone manifest
 with immutable Git dependencies, resolves the lock and supplies a local
-launcher. The folder name sets the Android application suffix. Inside it
+launcher. A game named `tracking` uses `dev.exact3vr.games.tracking`
+and its probe uses `dev.exact3vr.script.consumer.game_tracking`. Neither
+can replace the built-in tracking room. The folder name determines the
+suffix, so keep it stable when moving the project. Inside the project
 run `bun tools/vr.mjs check` or `bun tools/vr.mjs sim`. Commit the lockfile.
 The project uses the published SDK's launcher and baker from Cargo's checkout.
 
