@@ -20,7 +20,7 @@ export function consumerId(name) {
 
 export async function quest({
   id, title, library, performanceLog = false, run = false,
-  vulkanManifest, examplePackage, cargoFeatures = [], defaultFeatures = true, scripted = false, consumer,
+  vulkanManifest, examplePackage, cargoPackage, cargoFeatures = [], defaultFeatures = true, scripted = false, consumer,
 }) {
   if (!vulkanManifest) throw Error("Supply a baked Vulkan manifest");
   if (consumer !== undefined) {
@@ -103,6 +103,7 @@ export async function quest({
       "aarch64-linux-android",
       ...(defaultFeatures ? [] : ["--no-default-features"]),
       ...(cargoFeatures.length ? ["--features", cargoFeatures.join(",")] : []),
+      ...(cargoPackage ? ["-p", cargoPackage, "--lib"] : []),
       ...(examplePackage ? ["-p", examplePackage, "--example", library] : []),
     ],
     process.cwd(),

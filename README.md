@@ -8,6 +8,49 @@ The [tracking room](crates/host/examples/tracking) feeds head and controller sam
 | --- | --- |
 | ![Left view of the tracking room](docs/tracking-0.png) | ![Right view of the tracking room](docs/tracking-1.png) |
 
+For an interactive game start with [Workshop](examples/workshop). Grab a
+block, carry it, and point at a physical reset sign. The starter includes
+audio, haptic requests and checked simulator replay.
+
+## Local commands
+
+Use Rust via rustup, Bun and SPIRV-Tools v2025.1. Start in this checkout.
+
+```sh
+bun tools/vr.mjs doctor desktop
+bun tools/vr.mjs check
+bun tools/vr.mjs sim
+```
+
+On Windows x64, check runs the workspace suite, offscreen tracking room,
+Workshop interaction and image replay. The simulator does not need OpenXR.
+Use `doctor pcvr` before `pcvr` and `doctor quest` before `quest`. The latter
+builds the tracked APK only. See [Workshop](examples/workshop) for controls
+and [qualification](docs/qualification.md) before any unworn run.
+Use `bun tools/vr.mjs help` for all commands. The diagnostics inspect local
+tools and manifests. Use the offscreen or device checks to prove the driver.
+
+Set SPIRV_VAL to the validator, or use PATH or VULKAN_SDK. For Android set
+ANDROID_HOME or ANDROID_SDK_ROOT, JAVA_HOME and optionally ANDROID_NDK_HOME.
+The launcher can discover a side-by-side NDK and the Windows user SDK.
+It never changes system settings. Project-only paths can go in an ignored
+.env file. Keep signing and device information out of source control.
+
+To make a separate game from a published checkout, run
+`bun tools/vr.mjs new ../my_room`. Choose a new lowercase folder. The
+generator refuses existing directories and copies the editable Workshop
+source, play script, license and toolchain. It writes a standalone manifest
+with immutable Git dependencies, resolves the lock and supplies a local
+launcher. A game named `tracking` uses `dev.exact3vr.games.tracking`
+and its probe uses `dev.exact3vr.script.consumer.game_tracking`. Neither
+can replace the built-in tracking room. The folder name determines the
+suffix, so keep it stable when moving the project. Inside the project
+run `bun tools/vr.mjs check` or `bun tools/vr.mjs sim`. Commit the lockfile.
+The project uses the published SDK's launcher and baker from Cargo's checkout.
+
+For agents install [the external-host skill](skills/exact3-vr/SKILL.md)
+in your user skills directory. No background checks are scheduled.
+
 ## Start without a headset
 
 Install Rust via rustup, the platform C++ build tools and Bun. [rust-toolchain.toml](rust-toolchain.toml) selects the compiler and Android target. Run from this checkout.
