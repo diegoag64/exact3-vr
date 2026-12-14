@@ -20,8 +20,9 @@ function tree(manifest, flags = []) {
 
 run(["cargo", "fmt", "--all", "--check"]);
 run(["cargo", "fmt", "--manifest-path", starter, "--check"]);
-run(["cargo", "clippy", "--locked", "--workspace", "--all-targets", "-j4", "--", "-D", "warnings"]);
-run(["cargo", "test", "--locked", "--workspace", "--all-targets", "-j4"]);
+const simulator = process.platform === "win32" ? ["--features", "exact-game-quest-vulkan/simulator"] : [];
+run(["cargo", "clippy", "--locked", "--workspace", ...simulator, "--all-targets", "-j4", "--", "-D", "warnings"]);
+run(["cargo", "test", "--locked", "--workspace", ...simulator, "--all-targets", "-j4"]);
 run(["bun", "test", "tools"]);
 const app = ["--locked", "--manifest-path", starter, "--target-dir", "target", "-j4"];
 run(["cargo", "build", ...app]);

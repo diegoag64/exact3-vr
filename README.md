@@ -81,6 +81,12 @@ slice of arguments. No runtime or headset is needed.
   against the same application, scene, tick and digest. Omit --until for
   the whole recording. Preserve the original build and keep motion files private.
 
+Desktop recordings use ExactXR v2 to include guide visibility per update.
+Headsets still write v1. Replay accepts both versions and defaults to hidden
+guides for v1. Screenshots use the last completed update, including while
+paused. Advance one step after changing a pose or toggling guides to capture
+it. Use a separate .png path for --save. Existing PNGs can be refreshed.
+
 ## Optional compositor panels
 
 Use Headset::run_with_layers for a stereo projection with OpenXR quad

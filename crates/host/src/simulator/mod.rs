@@ -6,12 +6,12 @@ mod controls;
 mod window;
 use controls::Rig;
 use exact_game_xr::{
-    trace::{Frame, Recording, Replay, MAX_FRAMES},
+    trace::{Frame, Replay, SimulatorRecording, MAX_FRAMES},
     XrInput,
 };
 use std::{
     fs::File,
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read, Seek},
     time::{Duration, Instant},
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -35,7 +35,24 @@ impl Image {
     }
     fn save(&self, path: &str) -> Result<()> {
         self.check()?;
-        let mut encoder = png::Encoder::new(File::create(path)?, self.width, self.height);
+        // Check the same handle we write. This protects even case aliases,
+        // hard links and F12 pointing at a live recording.
+        let mut file = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
+        if file.metadata()?.len() != 0 {
+            let mut header = [0; 8];
+            file.read_exact(&mut header)?;
+            if &header != b"\x89PNG\r\n\x1a\n" {
+                return Err("refusing to replace a non-PNG file".into());
+            }
+            file.rewind()?;
+            file.set_len(0)?;
+        }
+        let mut encoder = png::Encoder::new(file, self.width, self.height);
         encoder.set_color(png::ColorType::Rgba);
         let mut writer = encoder.write_header()?;
         writer.write_image_data(&self.rgba)?;
@@ -57,7 +74,8 @@ struct Session<'a, A> {
     app: &'a mut A,
     focus: Focus,
     count: usize,
-    tape: Option<Recording<File>>,
+    last_input: XrInput,
+    tape: Option<SimulatorRecording<File>>,
 }
 
 impl<A: Application> Session<'_, A> {
@@ -81,18 +99,22 @@ impl<A: Application> Session<'_, A> {
             }
         }
         self.app.update(time, input, guides)?;
+        self.last_input = input;
         self.count += 1;
         if let Some(tape) = &mut self.tape {
             let (scene, tick, digest) = self.app.state();
-            tape.append(&Frame {
-                time,
-                input,
-                focused: active,
-                epoch,
-                tick,
-                digest: Some(digest),
-                scene: scene.to_owned(),
-            })?;
+            tape.append(
+                Frame {
+                    time,
+                    input,
+                    focused: active,
+                    epoch,
+                    tick,
+                    digest: Some(digest),
+                    scene: scene.to_owned(),
+                },
+                guides,
+            )?;
         }
         Ok(())
     }
@@ -159,7 +181,7 @@ impl<A: Application> Session<'_, A> {
                 };
                 self.step(time, rig.input, true, rig.epoch, rig.guides, false)?;
             }
-            let image = self.app.draw(rig.input)?;
+            let image = self.app.draw(self.last_input)?;
             if rig.snapshot {
                 image.save("simulator.png")?;
             }
@@ -199,13 +221,30 @@ pub fn run(app: &mut impl Application, args: &[String]) -> Result<()> {
     {
         return Err("invalid replay options".into());
     }
+    if let Some(path) = save {
+        if !path.to_ascii_lowercase().ends_with(".png")
+            || [script, record, replay]
+                .into_iter()
+                .flatten()
+                .any(|p| p.eq_ignore_ascii_case(path))
+        {
+            return Err("choose a separate .png output".into());
+        }
+    }
     let tape = if let Some(path) = record {
         let build = std::env::var("EXACT_XR_BUILD").unwrap_or_else(|_| "local".into());
-        Some(Recording::new(File::create_new(path)?, app.id(), &build)?)
+        Some(SimulatorRecording::new(
+            File::create_new(path)?,
+            app.id(),
+            &build,
+        )?)
     } else {
         None
     };
+    // Match the live host even when the first sample precedes FOCUSED.
+    app.focus(false);
     let mut s = Session {
+        last_input: XrInput::default(),
         app,
         focus: Focus::default(),
         count: 0,
@@ -216,13 +255,12 @@ pub fn run(app: &mut impl Application, args: &[String]) -> Result<()> {
         if let Some(path) = replay {
             let mut reader = Replay::new(BufReader::new(File::open(path)?), s.app.id())?;
             println!("Recording build {}", reader.build);
-            while let Some(f) = reader.next_frame()? {
-                s.step(f.time, f.input, f.focused, f.epoch, false, true)?;
+            while let Some((f, guides)) = reader.next_with_guides()? {
+                s.step(f.time, f.input, f.focused, f.epoch, guides, true)?;
                 let (scene, tick, digest) = s.app.state();
                 if f.digest != Some(digest) || tick != f.tick || scene != f.scene {
                     return Err(format!("XR divergence at frame {}: expected {} tick {} digest {:?}, got {scene} tick {tick} digest {digest}",s.count,f.scene,f.tick,f.digest).into());
                 }
-                rig.input = f.input;
                 if until == Some(s.count) {
                     break;
                 }
@@ -239,7 +277,7 @@ pub fn run(app: &mut impl Application, args: &[String]) -> Result<()> {
             return Err("no XR frames".into());
         }
         if let Some(path) = save {
-            s.app.draw(rig.input)?.save(path)?;
+            s.app.draw(s.last_input)?.save(path)?;
         }
         let (scene, tick, digest) = s.app.state();
         println!(
@@ -357,4 +395,151 @@ fn script_and_replay_verify_progress_and_never_overwrite() {
     std::fs::remove_file(record).unwrap();
     std::fs::remove_file(script).unwrap();
     std::fs::remove_dir(dir).unwrap();
+}
+
+#[cfg(test)]
+mod regression {
+    use super::*;
+    use exact_game_xr::trace::Recording;
+    use std::fs;
+
+    struct App {
+        active: bool,
+        tick: u64,
+        guides: bool,
+        pose: XrInput,
+    }
+    impl App {
+        fn new() -> Self {
+            Self {
+                active: true,
+                tick: 0,
+                guides: false,
+                pose: Default::default(),
+            }
+        }
+    }
+    impl Application for App {
+        fn id(&self) -> &str {
+            "test"
+        }
+        fn focus(&mut self, on: bool) {
+            self.active = on;
+        }
+        fn update(&mut self, _: i64, input: XrInput, guides: bool) -> Result<()> {
+            self.tick += u64::from(self.active);
+            self.pose = input;
+            self.guides = guides;
+            Ok(())
+        }
+        fn state(&self) -> (&str, u64, u64) {
+            ("test", self.tick, self.tick)
+        }
+        fn draw(&mut self, input: XrInput) -> Result<Image> {
+            assert_eq!(input, self.pose, "capture used an unstepped pose");
+            Ok(Image {
+                width: 1,
+                height: 1,
+                rgba: vec![u8::from(self.guides), 0, 0, 255],
+            })
+        }
+    }
+
+    #[test]
+    fn replay_headset_before_focus() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("exact-start-{}.xrt", std::process::id()));
+        {
+            let mut tape = Recording::new(File::create_new(&path)?, "test", "device")?;
+            for i in 0..=1 {
+                tape.append(&Frame {
+                    input: Default::default(),
+                    time: i as i64 + 1,
+                    focused: i == 1,
+                    epoch: i,
+                    tick: i,
+                    digest: Some(i),
+                    scene: "test".into(),
+                })?;
+            }
+        }
+        let mut app = App::new();
+        run(&mut app, &["--replay".into(), path.display().to_string()])?;
+        assert_eq!(app.tick, 1);
+        assert!(!app.active && !app.guides);
+        fs::remove_file(path)?;
+        Ok(())
+    }
+
+    #[test]
+    fn capture_and_replay_use_stepped_guides_and_protect_sources() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("exact-images-{}", std::process::id()));
+        fs::create_dir(&dir)?;
+        let path = |s: &str| dir.join(s).display().to_string();
+        let script = path("input.xr");
+        let tape = path("trace.xrt");
+        let output = path("shot.png");
+        fs::write(
+            &script,
+            "step 1\nguides on\nstep 1\nhead rotate 90 0 0\nguides off\n",
+        )?;
+        run(
+            &mut App::new(),
+            &[
+                "--script".into(),
+                script.clone(),
+                "--record".into(),
+                tape.clone(),
+                "--save".into(),
+                output.clone(),
+            ],
+        )?;
+        let original = fs::read(&output)?;
+        let mut replay = vec![
+            "--replay".into(),
+            tape.clone(),
+            "--save".into(),
+            output.clone(),
+        ];
+        run(&mut App::new(), &replay)?;
+        assert_eq!(original, fs::read(&output)?);
+        replay.extend(["--until".into(), "1".into()]);
+        run(&mut App::new(), &replay)?;
+        assert_ne!(original, fs::read(&output)?);
+        for (arg, source) in [("--script", &script), ("--replay", &tape)] {
+            let before = fs::read(source)?;
+            for alias in [source.clone(), path("alias.png")] {
+                if &alias != source {
+                    fs::hard_link(source, &alias)?;
+                }
+                let result = run(
+                    &mut App::new(),
+                    &[arg.into(), source.clone(), "--save".into(), alias.clone()],
+                );
+                assert!(result.is_err());
+                assert_eq!(fs::read(source)?, before);
+                if &alias != source {
+                    fs::remove_file(alias)?;
+                }
+            }
+        }
+        let conflict = path("new.png");
+        assert!(run(
+            &mut App::new(),
+            &[
+                "--script".into(),
+                script.clone(),
+                "--record".into(),
+                conflict.clone(),
+                "--save".into(),
+                conflict.clone()
+            ]
+        )
+        .is_err());
+        assert!(!std::path::Path::new(&conflict).exists());
+        for file in [output, tape, script] {
+            fs::remove_file(file)?;
+        }
+        fs::remove_dir(dir)?;
+        Ok(())
+    }
 }
