@@ -85,6 +85,8 @@ manifests and locks. It never commits, tags or publishes.
 
 ## Start a game
 
+See [project configuration](docs/projects.md) for custom apps, shaders, replay, qualification and upgrade commands.
+
 [Hello VR](examples/hello-vr) is a separate Cargo workspace with its own lockfile. The default build uses Exact3 core. On Windows, `bun tools/hello.mjs` builds its optional VR path and stages a checksum-verified loader. With an active OpenXR runtime and the headset on, add `--run` for 180 stereo pairs showing L and R. The marker test needs no shader toolchain.
 
 To use the host in another workspace, clone this repository alongside your game and add the dependency below. For a Git dependency, replace the path with `git = "https://github.com/diegoag64/exact3-vr.git"` and a `rev` matching the VR commit you tested. Use the same Exact3 Git URL and revision as this workspace for shared Rust types.
