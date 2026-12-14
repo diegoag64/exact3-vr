@@ -41,7 +41,7 @@ mod camera;
 mod refresh;
 mod stereo;
 pub use camera::EyeCamera;
-pub use stereo::StereoFrame;
+pub use stereo::{Layers, StereoFrame};
 
 struct Runtime<'a> {
     #[cfg(windows)]

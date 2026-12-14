@@ -4,13 +4,28 @@ The starting point is [the tested revision of quest-controls](https://github.com
 
 | Fork component | Treatment in this workspace |
 | --- | --- |
-| `game/xr` | Input, stage transforms, panel targeting, trace format and replay tests live in [crates/xr](../crates/xr). Its normal dependencies are Exact3 core and data. Replay is test-only. |
+| `game/xr` | Input, stage transforms, panel targeting, trace format and replay tests live in [crates/xr](../crates/xr). Its normal dependencies are Exact3 core and data. The optional desktop simulator replays traces. |
 | `game/math` | Use upstream quaternion fields, axis-angle construction, vector rotation and normalization. No additional math crate or extension traits. |
 | `game/render-core` | [EyeCamera](../crates/host/src/camera.rs) implements the asymmetric frustum in the host. It uses the predicted eye pose, signed slopes and reversed depth. No change to the upstream camera API. |
 | `game/quest` | Extracted the action bindings, haptics, capture, Android bridge, Windows loader setup and two-pass session. Platform-specific code is conditional. The input library is usable independently. |
 | `gpu/vulkan` | Enable only the two optional host operations, `runtime-creation` and `borrowed-presentation`. The runtime selects the physical device. The executor owns the instance, device and queue. Each eye uses one acquired sRGB image per submission. A failed pair submits no projection. Drain before destroying swapchains. |
-| GPU extensions in the fork | Multiview, direct resolve, density maps, compositor crops, shared depth, presentation profiling, cache import and FP16 extensions are outside the package. The tracking room uses single-sample shared textures and baked FP32 shaders. |
+| GPU extensions in the fork | Multiview, direct resolve, density maps, direct crop copies, shared depth, presentation profiling, cache import and FP16 extensions are outside the package. The tracking room uses single-sample shared textures and baked FP32 shaders. |
 | Audio, GL and game code | No dependency on the fork's audio controller, Android surface bridge, GL renderer, desktop simulator, art or gameplay. Games own their audio, persistence, UI and rendering policy. |
+
+## What upstream presentation permits
+
+The [borrowed image API](https://github.com/expo/exact3/blob/65e0cc272420189d30f6f42ffbd6b6b02f8ab905/gpu/vulkan/src/ffi/borrowed.rs)
+accepts a frame presenting one SharedTexture. This allows an extra sRGB
+atlas swapchain using the same public submission path as the eyes.
+The runtime crops it through OpenXR subimages. A changed panel costs
+a full-atlas draw and an additional submission.
+
+2× MSAA is available when SAMPLE_COUNT_TWO is granted. A game can resolve
+into its own single-sample shared texture before the presentation draw.
+The API does not expose a borrowed render attachment, a stereo layer
+range, a view mask or a fragment density map. Those are distinct from
+MSAA selection. Direct multiview resolve and foveated rendering still
+require executor support. Keep the fork for testing those paths.
 
 ## Reproduction
 

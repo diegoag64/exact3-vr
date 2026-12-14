@@ -4,6 +4,9 @@ use ash::vk::Handle;
 use exact_game_xr::XrInput;
 use exact_gpu_device::{Device, Frame, Reply, ReplyBody, Size, SubmissionId};
 
+mod layers;
+pub use layers::Layers;
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const STEREO: xr::ViewConfigurationType = xr::ViewConfigurationType::PRIMARY_STEREO;
 const OPAQUE: xr::EnvironmentBlendMode = xr::EnvironmentBlendMode::OPAQUE;
@@ -62,7 +65,14 @@ impl Eye {
     fn new(host: &Headset, view: &xr::ViewConfigurationView, format: vk::Format) -> Result<Self> {
         let width = view.recommended_image_rect_width;
         let height = view.recommended_image_rect_height;
-        let chain = host.session.create_swapchain(&xr::SwapchainCreateInfo {
+        Self::allocate(&host.session, Size { width, height }, format)
+    }
+    fn allocate(
+        session: &xr::Session<xr::Vulkan>,
+        Size { width, height }: Size,
+        format: vk::Format,
+    ) -> Result<Self> {
+        let chain = session.create_swapchain(&xr::SwapchainCreateInfo {
             create_flags: xr::SwapchainCreateFlags::EMPTY,
             usage_flags: xr::SwapchainUsageFlags::COLOR_ATTACHMENT,
             format: format.as_raw() as _,
@@ -132,6 +142,7 @@ impl Eye {
 }
 
 struct Active {
+    pool: layers::Pool,
     eyes: Vec<Eye>,
     space: xr::Space,
     host: Headset,
@@ -218,8 +229,13 @@ impl Guard {
             }
             // A generation can be abandoned at close even after a clean
             // drain, e.g. if a pipeline compiler is still inside the driver.
-            let Active { eyes, space, host } = active;
-            drop((eyes, space));
+            let Active {
+                eyes,
+                pool,
+                space,
+                host,
+            } = active;
+            drop((eyes, pool, space));
             let Headset {
                 session,
                 waiter,
@@ -293,6 +309,19 @@ impl Headset {
         focus: impl FnMut(bool),
         mut render: impl FnMut(StereoFrame, &mut dyn FnMut(&str)) -> Result<Option<[Frame; 2]>>,
     ) -> Result<()> {
+        self.run_with_layers(focus, |frame, haptic, _| render(frame, haptic))
+    }
+
+    /// Like run_with_focus, with optional OpenXR quads sharing one texture atlas.
+    pub fn run_with_layers(
+        self,
+        focus: impl FnMut(bool),
+        mut render: impl FnMut(
+            StereoFrame,
+            &mut dyn FnMut(&str),
+            &mut Layers<'_>,
+        ) -> Result<Option<[Frame; 2]>>,
+    ) -> Result<()> {
         self.gpu.lifecycle.ensure_live()?;
         let instance = self.session.instance();
         if !instance
@@ -327,6 +356,7 @@ impl Headset {
             super::log(false, "Vulkan live validation enabled");
         }
         let mut guard = Guard(Some(Active {
+            pool: layers::Pool::default(),
             eyes,
             space,
             host: self,
@@ -461,9 +491,14 @@ impl Active {
         &mut self,
         reference: xr::ReferenceSpaceType,
         notify: impl FnMut(bool),
-        render: &mut impl FnMut(StereoFrame, &mut dyn FnMut(&str)) -> Result<Option<[Frame; 2]>>,
+        render: &mut impl FnMut(
+            StereoFrame,
+            &mut dyn FnMut(&str),
+            &mut Layers<'_>,
+        ) -> Result<Option<[Frame; 2]>>,
     ) -> Result<()> {
         let validation = self.host.validation;
+        let system = self.host.system;
         let Headset {
             session,
             waiter,
@@ -607,11 +642,16 @@ impl Active {
                     submissions,
                     replies: device.poll(),
                 };
-                let Some(frames) = render(input, &mut |request| {
-                    if focused {
-                        actions.vibrate(&haptic, session, request);
-                    }
-                })?
+                let mut layers = self.pool.begin(session, system, self.eyes[0].format);
+                let Some(frames) = render(
+                    input,
+                    &mut |request| {
+                        if focused {
+                            actions.vibrate(&haptic, session, request);
+                        }
+                    },
+                    &mut layers,
+                )?
                 else {
                     focus.set(false);
                     session.request_exit()?;
@@ -626,17 +666,56 @@ impl Active {
                     eye.draw(device, id, frame)?;
                 }
                 serial += frames.len() as u64;
+                self.pool.upload(device, &mut serial)?;
                 Ok(Some(views))
             })();
             finish_frame(rendered, |views| {
                 if let Some(views) = views {
                     let projection =
                         std::array::from_fn::<_, 2, _>(|i| self.eyes[i].projection(views[i], 0));
+                    let quads = self.pool.quads(&self.space);
                     let layer = xr::CompositionLayerProjection::new()
                         .space(&self.space)
-                        .views(&projection);
+                        .views(&projection)
+                        .layer_flags(if quads.iter().any(|q| q.0) {
+                            xr::CompositionLayerFlags::BLEND_TEXTURE_SOURCE_ALPHA
+                        } else {
+                            xr::CompositionLayerFlags::EMPTY
+                        });
                     let host = started.elapsed();
-                    stream.end(time, OPAQUE, &[&layer])?;
+                    let submitted = if quads.is_empty() {
+                        stream.end(time, OPAQUE, &[&layer])
+                    } else {
+                        let mut layers: Vec<&xr::CompositionLayerBase<'_, xr::Vulkan>> =
+                            Vec::with_capacity(quads.len() + 1);
+                        for (under, quad) in &quads {
+                            if *under {
+                                layers.push(quad);
+                            }
+                        }
+                        layers.push(&layer);
+                        for (under, quad) in &quads {
+                            if !under {
+                                layers.push(quad);
+                            }
+                        }
+                        stream.end(time, OPAQUE, &layers)
+                    };
+                    match submitted {
+                        Err(
+                            e @ (xr::sys::Result::ERROR_LAYER_INVALID
+                            | xr::sys::Result::ERROR_LAYER_LIMIT_EXCEEDED
+                            | xr::sys::Result::ERROR_POSE_INVALID
+                            | xr::sys::Result::ERROR_VALIDATION_FAILURE),
+                        ) if !quads.is_empty() => {
+                            drop(quads);
+                            self.pool.disable(e);
+                            return Ok(());
+                        }
+                        result => result?,
+                    }
+                    drop(quads);
+                    self.pool.submitted();
                     timing.record(host, state.predicted_display_period.as_nanos(), focus.epoch);
                     if first {
                         first = false;
