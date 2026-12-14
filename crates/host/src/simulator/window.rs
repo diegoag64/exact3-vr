@@ -5,6 +5,7 @@ use windows_sys::{
     Win32::{
         Foundation::{HWND, RECT},
         Graphics::Gdi::*,
+        System::LibraryLoader::GetModuleHandleW,
         UI::WindowsAndMessaging::*,
     },
 };
@@ -13,20 +14,47 @@ pub(super) struct Window(pub HWND);
 
 impl Window {
     pub fn new() -> Result<Self> {
-        // SAFETY: standard static window class, owned and pumped by this thread.
+        Self::create(WS_VISIBLE)
+    }
+    fn create(visibility: WINDOW_STYLE) -> Result<Self> {
+        // SAFETY: register a process-local class with standard non-client hit
+        // testing and close handling. All window access stays on the owner thread.
         let hwnd = unsafe {
+            let instance = GetModuleHandleW(null());
+            if instance.is_null() {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            let name = w!("Exact3VrSimulatorWindow");
+            static CLASS: std::sync::OnceLock<ResultClass> = std::sync::OnceLock::new();
+            type ResultClass = std::result::Result<u16, i32>;
+            CLASS
+                .get_or_init(|| {
+                    let atom = RegisterClassW(&WNDCLASSW {
+                        lpfnWndProc: Some(DefWindowProcW),
+                        hInstance: instance,
+                        hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+                        lpszClassName: name,
+                        ..Default::default()
+                    });
+                    if atom == 0 {
+                        Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(1))
+                    } else {
+                        Ok(atom)
+                    }
+                })
+                .map_err(std::io::Error::from_raw_os_error)?;
             CreateWindowExW(
                 0,
-                w!("STATIC"),
+                name,
                 w!("Exact3 VR"),
-                WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                WS_OVERLAPPEDWINDOW | visibility,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
                 1010,
                 850,
                 null_mut(),
                 null_mut(),
-                null_mut(),
+                instance,
                 null(),
             )
         };
@@ -108,7 +136,8 @@ impl Window {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
-            false
+            // Sent messages can destroy the HWND without enqueuing WM_CLOSE.
+            IsWindow(self.0) == 0
         }
     }
 }
@@ -117,7 +146,34 @@ impl Drop for Window {
     fn drop(&mut self) {
         // SAFETY: the handle never leaves the thread that created the window.
         unsafe {
-            DestroyWindow(self.0);
+            if IsWindow(self.0) != 0 {
+                DestroyWindow(self.0);
+            }
         }
     }
+}
+
+#[test]
+fn system_close_ends_the_loop_without_a_queued_close() -> Result<()> {
+    let window = Window::create(0)?;
+    assert!(!window.closed());
+    // SAFETY: this thread owns the hidden test window. Ask the window
+    // procedure to handle the same system command as the title bar.
+    unsafe {
+        let mut rect = RECT::default();
+        assert_ne!(GetWindowRect(window.0, &mut rect), 0);
+        let x = (rect.left + rect.right) / 2;
+        let y = (rect.top + rect.bottom) / 2;
+        let point = ((y << 16) | (x & 0xffff)) as isize;
+        assert_eq!(
+            SendMessageW(window.0, WM_NCHITTEST, 0, point),
+            HTCLIENT as isize
+        );
+        assert_ne!(
+            PostMessageW(window.0, WM_SYSCOMMAND, SC_CLOSE as usize, 0),
+            0
+        );
+    }
+    assert!(window.closed());
+    Ok(())
 }
