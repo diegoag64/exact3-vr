@@ -59,7 +59,7 @@ For unattended hardware checks use the [scripted procedure](docs/qualification.m
 
 ## Scope
 
-The host uses upstream runtime-directed creation and borrowed presentation for two independent eyes. Multiview, direct MSAA resolve, compositor crops, the desktop GL simulator and game-specific rendering stay in the [experimental fork](https://github.com/diegoag64/exact3/tree/quest-controls). See the [dependency audit](docs/integration.md) and [upstream discussion](https://github.com/expo/exact3/issues/930). This repository is independently maintained.
+The host uses upstream runtime-directed creation and borrowed presentation for two independent eyes. Multiview, direct MSAA resolve, direct GPU crop copies, the desktop GL simulator and game-specific rendering stay in the [experimental fork](https://github.com/diegoag64/exact3/tree/quest-controls). See the [dependency audit](docs/integration.md) and [upstream discussion](https://github.com/expo/exact3/issues/930). This repository is independently maintained.
 
 [MIT license](LICENSE). The extracted code retains the original Exact3 copyright notice.
 
@@ -86,3 +86,20 @@ Headsets still write v1. Replay accepts both versions and defaults to hidden
 guides for v1. Screenshots use the last completed update, including while
 paused. Advance one step after changing a pose or toggling guides to capture
 it. Use a separate .png path for --save. Existing PNGs can be refreshed.
+
+## Optional compositor panels
+
+Use Headset::run_with_layers for a stereo projection with OpenXR quad
+underlays or overlays. The render callback can call Layers::prepare once
+with a slice of PageLayer records and the full atlas size. Only cut
+transparent openings into the premultiplied eye projections if it returns
+true. Keep the textured scene panels on false. A runtime layer rejection
+disables quads on later frames. A failed GPU submission ends the session.
+
+Use one fixed-size, filterable sRGB TEXTURE_BINDING atlas, available by
+the end of the eye submissions. Coordinates are top-left pixel rectangles.
+Each crop has its own revision. Increment it when the pixels change,
+including when reusing a handle. Leave a gutter around adjacent crops.
+A changed crop set triggers one full-atlas presentation. Pose-only changes
+reuse the released image. Draw underlays in slice order, followed by the
+projection and then overlays. Nonopaque panels use straight alpha.
