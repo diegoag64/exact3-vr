@@ -1,6 +1,6 @@
 //! One vertex upload per stereo pair. Only the view uniform changes between eyes.
 use super::layout;
-use exact_game_quest_vulkan::EyeCamera;
+type View = ([f32; 16], [u32; 2]);
 use exact_gpu_device::*;
 use Command::*;
 
@@ -10,7 +10,7 @@ pub enum Output {
     #[cfg(windows)]
     Readback,
 }
-const MAX_BYTES: u64 = 128 * 36 * 24;
+const MAX_BYTES: u64 = 512 * 36 * 24;
 fn h<T>(index: u32) -> Handle<T> {
     Handle::new(index, 1)
 }
@@ -94,7 +94,7 @@ fn setup(
 
 pub fn frames(
     key: ShaderKey,
-    views: [EyeCamera; 2],
+    views: [View; 2],
     vertices: &[u8],
     first: bool,
     output: Output,
@@ -104,7 +104,7 @@ pub fn frames(
 
 fn frame(
     key: ShaderKey,
-    cameras: &[EyeCamera],
+    cameras: &[View],
     vertices: &[u8],
     first: bool,
     output: Output,
@@ -113,7 +113,7 @@ fn frame(
     let length = 64 * cameras.len() as u32;
     let color = eye * 3;
     let depth = color + 1;
-    let [width, height] = cameras[0].size();
+    let [width, height] = cameras[0].1;
     let mut commands = Vec::new();
     let mut bytes = Vec::new();
     let attachment = TextureUsage::RENDER_ATTACHMENT;
@@ -150,7 +150,7 @@ fn frame(
     }
     let offset = bytes.len() as u32;
     for camera in cameras {
-        bytes.extend(camera.matrix().iter().flat_map(|n| n.to_le_bytes()));
+        bytes.extend(camera.0.iter().flat_map(|n| n.to_le_bytes()));
     }
     commands.push(WriteBuffer {
         buffer: h(1),

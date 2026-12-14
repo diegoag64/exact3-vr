@@ -1,5 +1,4 @@
-mod draw;
-mod layout;
+use exact_vr_blocks as draw;
 mod room;
 
 use exact_game_quest_vulkan::Headset;
@@ -80,7 +79,13 @@ pub fn run_with_manifest(mut headset: Headset, bytes: &[u8]) -> Result<()> {
             triggered[i] += u32::from(h.tracked && h.active && h.trigger > 0.5);
         }
         let vertices = room.update(pair.input, time)?;
-        let frames = draw::frames(key, cameras, vertices, shown == 0, draw::Output::Shared);
+        let frames = draw::frames(
+            key,
+            cameras.map(|c| (*c.matrix(), c.size())),
+            vertices,
+            shown == 0,
+            draw::Output::Shared,
+        );
         if scripted && pair.focused {
             if let Some(hash) = room.checkpoint(focused as usize)? {
                 exact_game_quest_vulkan::log(false, &format!("XR_CHECK n={focused} hash={hash}"));
@@ -206,7 +211,13 @@ fn readback(
 ) -> Result<[usize; 2]> {
     let cameras = pair.cameras(0.035)?;
     let vertices = room.update(pair.input, pair.time.as_nanos())?;
-    let frames = draw::frames(key, cameras, vertices, first, draw::Output::Readback);
+    let frames = draw::frames(
+        key,
+        cameras.map(|c| (*c.matrix(), c.size())),
+        vertices,
+        first,
+        draw::Output::Readback,
+    );
     for (id, frame) in pair.submissions.into_iter().zip(&frames) {
         gpu.submit(id, frame);
     }

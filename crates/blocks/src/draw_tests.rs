@@ -2,13 +2,7 @@ use super::*;
 
 #[test]
 fn separate_eyes_reuse_their_own_targets() {
-    let camera = EyeCamera::frustum(
-        exact_game_core::math::Pose::IDENTITY,
-        [-1., 1., -1., 1.],
-        0.035,
-        [640, 640],
-    )
-    .unwrap();
+    let camera = ([0.; 16], [640, 640]);
     for first in [true, false] {
         let pair = frames(ShaderKey([0; 32]), [camera; 2], &[], first, Output::Shared);
         for (eye, frame) in pair.iter().enumerate() {
