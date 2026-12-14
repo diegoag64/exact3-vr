@@ -37,7 +37,7 @@ impl Board {
         self.last = hand;
         self.scene = action;
     }
-    fn step(&mut self, frame: XrFrame) {
+    fn step(&mut self, frame: XrFrame, interrupted: bool) {
         let input = frame.xr();
         if !self.ready || input.recenters != self.recenters {
             if !input.head_tracked {
@@ -57,7 +57,7 @@ impl Board {
         }
         if let Some(hand) = self.owner {
             let c = input.hand(hand);
-            if !input.head_tracked || !c.tracked || !c.active {
+            if interrupted || !input.head_tracked || !c.tracked || !c.active {
                 self.owner = None;
                 self.position = self.anchor.point(HOME);
                 self.scene = 0;
@@ -93,6 +93,8 @@ impl Board {
     }
 }
 
+const INTERRUPT: &str = "workshop.interrupt";
+
 struct Workshop;
 impl Game for Workshop {
     type Args = ();
@@ -105,20 +107,29 @@ impl Game for Workshop {
     }
     fn tick(w: &mut World, input: &Input, _: &()) {
         let frame = XrFrame::read(w, input);
-        w.resource_mut::<Board>().step(frame);
+        let interrupted = input.messages().iter().any(|m| m.topic == INTERRUPT);
+        w.resource_mut::<Board>().step(frame, interrupted);
     }
 }
 
 pub struct Session {
     pub sim: Sim,
-    pub clock: Clock,
+    clock: Clock,
+    interrupted: bool,
 }
 impl Session {
     pub fn new() -> Result<Self, String> {
         Ok(Self {
             sim: Sim::new::<Workshop>((), 7, Identity::default()).map_err(|e| format!("{e:?}"))?,
             clock: Clock::default(),
+            interrupted: false,
         })
+    }
+    // Focus can leave and return without an intervening input sample. The
+    // host masks held buttons on return, so the next up is not a placement.
+    pub fn focus_changed(&mut self) {
+        self.clock = Clock::default();
+        self.interrupted |= self.board().owner.is_some();
     }
     pub fn board(&self) -> Board {
         *self.sim.world().resource::<Board>()
@@ -133,6 +144,12 @@ impl Session {
     }
     pub fn update(&mut self, input: XrInput, time: i64) -> Result<Option<XrHand>, String> {
         let count = self.board().count;
+        if self.interrupted {
+            self.sim
+                .send(INTERRUPT, true)
+                .map_err(|e| format!("{e:?}"))?;
+            self.interrupted = false;
+        }
         input.queue(&mut self.sim)?;
         self.sim.step(self.clock.steps(time, 120));
         let b = self.board();
@@ -193,6 +210,28 @@ mod tests {
         assert_eq!(events[0].1, events[2].1);
         assert_eq!(session.sim.hash(), 0x44cd6a89357f8c91);
     }
+    #[test]
+    fn focus_cycle_cancels_without_feedback() {
+        let mut s = Session::new().unwrap();
+        for n in 0..45 {
+            s.update(sample(n), n as i64 * 11_111_111).unwrap();
+        }
+        assert_eq!(s.scene(), "held");
+        let home = s.board().anchor.point(HOME);
+        s.focus_changed();
+        s.focus_changed();
+        // A tracked grip in a new position with squeeze masked by the host.
+        assert_eq!(s.update(sample(90), 1_000_000_000).unwrap(), None);
+        assert_eq!(s.scene(), "ready");
+        assert_eq!(s.board().position, home);
+        assert_eq!(s.board().count, 1);
+        assert_eq!(
+            s.update(sample(30), 1_011_111_111).unwrap(),
+            Some(XrHand::Right)
+        );
+        assert_eq!(s.scene(), "held");
+    }
+
     #[test]
     fn loss_cancels_grab_until_a_new_press() {
         let mut session = Session::new().unwrap();

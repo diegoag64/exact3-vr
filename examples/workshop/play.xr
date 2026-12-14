@@ -7,6 +7,20 @@ step 2
 right grip on
 step 4
 expect held
+# An interruption between frames cancels the grab, even with grip held.
+focus off
+right at -0.14 1.52 -0.46
+focus on
+step 1
+expect ready
+right at 0.14 1.36 -0.46
+step 2
+expect ready
+right grip off
+step 2
+right grip on
+step 4
+expect held
 right at -0.14 1.52 -0.46
 step 6
 right grip off
