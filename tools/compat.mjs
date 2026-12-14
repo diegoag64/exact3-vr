@@ -38,5 +38,8 @@ for (const path of ["Cargo.toml","examples/hello-vr/Cargo.toml"]) {
   run("cargo","tree","--manifest-path",path,"--depth","0");
 }
 run(process.execPath,"tools/check.mjs");
-if (process.platform === "win32") run(process.execPath,"tools/tracking.mjs","--offscreen");
+if (process.platform === "win32") {
+  run(process.execPath,"tools/tracking.mjs","--offscreen");
+  run(process.execPath,"tools/workshop.mjs","check");
+}
 console.log("Local compatibility checks passed on", revision);
