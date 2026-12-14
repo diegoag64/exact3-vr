@@ -1,6 +1,6 @@
 # Exact3 VR
 
-An experimental OpenXR host for Exact3 games on standalone Quest 3 and Windows x64. Cargo fetches [unmodified Exact3](https://github.com/expo/exact3/commit/65e0cc272420189d30f6f42ffbd6b6b02f8ab905) directly. You can build this workspace without a sibling engine checkout or a game repository.
+An experimental OpenXR host for Exact3 games on standalone Quest 3 and Windows x64. Cargo fetches [unmodified Exact3](https://github.com/expo/exact3/commit/db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7) directly. You can build this workspace without a sibling engine checkout or a game repository.
 
 The [tracking room](crates/host/examples/tracking) feeds head and controller samples through an Exact3 simulation and renders two views of the same tick. The pictures below are Windows Vulkan readbacks with synthetic poses.
 
@@ -26,6 +26,17 @@ bun tools/tracking.mjs --offscreen
 
 The example checks disparity, the response to a head translation and the trigger highlight. It writes both poses under `target/debug/examples`. For validation, set `EXACT_VK_VALIDATE=1` and ensure the x64 Khronos validation layer is discoverable. Use `VK_LAYER_PATH` for a local layer directory.
 
+## Check a new engine revision locally
+
+From a Git checkout, run `bun tools/compat.mjs` to check current upstream
+main, or append a full commit SHA. The command copies tracked files from
+the working tree into a new target/compat-* directory, refreshes both
+dependency graphs there and runs the local suite plus Windows offscreen
+rendering. It prints the candidate SHA and leaves the copy for inspection.
+It does not update your pins, publish anything or run a device test.
+For adoption, update both manifests and locks together, then qualify the
+consumer and headset separately.
+
 ## Start a game
 
 [Hello VR](examples/hello-vr) is a separate Cargo workspace with its own lockfile. The default build uses Exact3 core. On Windows, `bun tools/hello.mjs` builds its optional VR path and stages a checksum-verified loader. With an active OpenXR runtime and the headset on, add `--run` for 180 stereo pairs showing L and R. The marker test needs no shader toolchain.
@@ -38,7 +49,7 @@ vr = ["dep:host"]
 
 [dependencies]
 host = { package = "exact-game-quest-vulkan", path = "../exact3-vr/crates/host", optional = true }
-exact-game-core = { git = "https://github.com/expo/exact3.git", rev = "65e0cc272420189d30f6f42ffbd6b6b02f8ab905" }
+exact-game-core = { git = "https://github.com/expo/exact3.git", rev = "db3880bb637c9d71929b4e4fb7cb0152d0ed9bf7" }
 ```
 
 - [Input](crates/xr) works on its own. Register `exact_game_xr::list()`, insert an `XrInput` resource, queue each sample, then call `XrFrame::read` in the tick. See the [room simulation](crates/host/examples/tracking/room.rs).
