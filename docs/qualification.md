@@ -28,3 +28,20 @@ The session must submit 1,440 focused pairs, match eight fixed simulation hashes
 Keep the headset off. Reconnect the same device. Read the arguments in `target/qualification/restore.txt` and run `bun tools/quest-handoff.mjs SERIAL restore empty` or `bun tools/quest-handoff.mjs SERIAL restore 0` with the recorded serial and value. The helper sends `com.oculus.vrpowermanager.automation_disable`. A forced FAR reading leaves the physical wear detector disabled.
 
 Run `bun tools/quest-handoff.mjs SERIAL check` again. Verify the temporary package is absent, uninstalling only that test package if necessary. Clear the recovery file only after a successful check. Never return a headset for play while developer overrides remain active.
+
+## Consumer probes
+
+A game can import `consumerId` and `quest` from android/build.mjs. Pass a
+short lowercase consumer name, `id: consumerId(name)`, `consumer: name`,
+`scripted: true` and the normal library and shader arguments. The builder
+sets EXACT_VK_SCRIPTED=1, checks the signed manifest and returns a probe
+descriptor. Use a finite game script and a unique success marker after
+session teardown. Keep normal gameplay free of synthetic movement.
+
+Only after unworn confirmation, pass that descriptor to
+`qualifyConsumer({ target, probe, complete, report })` in tools/qualify.mjs.
+The driver checks the APK digest and uses the same Home, deadline, handoff
+and uninstall procedure. The game supplies the completion string and a
+synchronous report function that rejects missing checkpoints or errors.
+Use a validation layer for correctness runs. Keep performance samples from
+validation builds separate.
