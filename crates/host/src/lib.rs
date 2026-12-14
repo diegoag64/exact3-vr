@@ -16,6 +16,9 @@ pub use exact_gpu_device as gpu;
 #[allow(unsafe_code)]
 pub mod windows;
 
+#[cfg(all(windows, feature = "simulator"))]
+pub mod simulator;
+
 mod controls;
 mod pulse;
 

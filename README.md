@@ -62,3 +62,21 @@ For unattended hardware checks use the [scripted procedure](docs/qualification.m
 The host uses upstream runtime-directed creation and borrowed presentation for two independent eyes. Multiview, direct MSAA resolve, compositor crops, the desktop GL simulator and game-specific rendering stay in the [experimental fork](https://github.com/diegoag64/exact3/tree/quest-controls). See the [dependency audit](docs/integration.md) and [upstream discussion](https://github.com/expo/exact3/issues/930). This repository is independently maintained.
 
 [MIT license](LICENSE). The extracted code retains the original Exact3 copyright notice.
+
+## Windows desktop simulator
+
+Enable the host's optional `simulator` feature and implement
+[Application](crates/host/src/simulator/mod.rs). The game supplies an RGBA
+image, scene, tick and deterministic digest. Call simulator::run with a
+slice of arguments. No runtime or headset is needed.
+
+- No arguments opens the interactive window. Select head or hands with 1/2/3.
+  Use WASD and Q/E to move, right drag to turn, Z/X to roll, F/J to trigger,
+  G/H to squeeze, arrow keys to walk and M for menu. B toggles guides, P pauses,
+  N steps, T slows time, R recenters, F5/F9 save and restore a pose, F12 saves a PNG.
+- `--script scene.xr --save view.png --record local.xrt` runs fixed 90 Hz
+  updates. Commands include `right at 0.2 1.2 -0.3`, `right aim 0 1.4 -1`,
+  `right trigger on`, `step 1`, `focus off`, `focus on` and `expect room`.
+- `--replay local.xrt --until 120 --save replay.png` verifies the prefix
+  against the same application, scene, tick and digest. Omit --until for
+  the whole recording. Preserve the original build and keep motion files private.
