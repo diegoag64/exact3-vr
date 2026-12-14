@@ -79,7 +79,7 @@ export async function runProject(p,mode,args) {
   if (!["sim","check","pcvr","pcvr-build","quest","quest-check"].includes(mode) ||
       (args.length && !unworn && mode!=="sim")) throw Error("Invalid project arguments");
   if (unworn && !process.env.EXACT_XR_VALIDATION_LAYER) throw Error("Set EXACT_XR_VALIDATION_LAYER");
-  const target=resolve("target");
+  const target=resolve(mode==="check" && process.env.CARGO_TARGET_DIR || "target");
   const bundle=bakeProject(p,target);
   if (mode==="quest" || scripted) {
     const probe=await packageQuest(p,bundle,scripted);
