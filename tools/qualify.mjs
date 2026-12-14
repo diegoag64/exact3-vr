@@ -203,6 +203,7 @@ function session({ android, target, executable, apk }, consumer) {
     });
     writeFileSync(output + ".json", JSON.stringify(result, null, 2) + "\n");
     console.log(output + ".json", result);
+    return result;
   } finally {
     if (installed && !call(["uninstall", id], 30000).includes("Success"))
       throw Error("Check temporary package " + id);
