@@ -1,321 +1,251 @@
-//! Desktop feasibility check. A single Exact simulation presents two native
-//! lit views. Bake their WGSL before opening the Vulkan device.
-use core::math::{Pose, Vec2, Vec3};
-use core::{
-    Camera, Game, Input, Lens, Present, Read, Registration, Settings, View, ViewTick, World,
-};
-use exact_game_3d::{Material, Shape, Solid, Solids, Sun};
-use exact_game_core as core;
-use exact_game_quest_vulkan::EyeCamera;
-use exact_game_render_core::{Place, Renderer, ViewMath, TARGET_FORMAT};
-use exact_gpu_device::{
-    Capabilities, Command, Device, Frame, Handle, PresentTarget, ReplyBody, SubmissionId,
+use crate::room::{room, CENTRE};
+use exact_game_core::math::{tan, Pose, Vec3};
+use exact_game_quest_vulkan::{
+    gpu::{Capabilities, Device, ReplyBody, SubmissionId},
+    EyeCamera,
 };
 use exact_gpu_vulkan::VulkanDevice;
+use exact_vr_native::{Output, Projection};
 use std::path::Path;
-
-const SIZE: [u32; 2] = [640, 480];
-const NEAR: f32 = 0.04;
-const CENTER: Vec3 = Vec3::new(0., 0., -1.5);
-fn eye(i: usize) -> (Pose, [f32; 4]) {
-    let sign = if i == 0 { -1. } else { 1. };
-    let offset = 0.04 * sign;
-    (
-        Pose {
-            translation: Vec3::new(0.032 * sign, 0., 0.),
-            ..Pose::IDENTITY
-        },
-        [-1. + offset, 1. + offset, -0.72, 0.78],
-    )
-}
-
-fn camera(pose: Pose, slopes: [f32; 4], pixels: [u32; 2]) -> Option<Camera> {
-    let [l, r, b, t] = slopes;
-    EyeCamera::frustum(pose, slopes, NEAR, pixels)?;
-    let aspect = pixels[0] as f32 / pixels[1] as f32;
-    if ((r - l) / (t - b) - aspect).abs() > 1e-5 {
-        return None;
-    }
-    let shift = Vec2::new(-(r + l) / (r - l), -(t + b) / (t - b));
-    Some(Camera::new(
-        pose,
-        Lens::perspective(2. * ((t - b) / 2.).atan(), NEAR).with_shift(shift),
-    ))
-}
-struct Room;
-impl Game for Room {
-    type Args = ();
-    fn registration() -> Registration {
-        Registration::new()
-            .list(exact_game_3d::list())
-            .list(exact_game_render_core::list())
-    }
-    fn setup(_: &mut World, _: &()) {}
-    fn tick(_: &mut World, _: &Input, _: &()) {}
-    fn present(_: &Read, p: &mut Present, _: &Settings) {
-        p.global(|out| {
-            out.instance("sun")
-                .look(Sun::new(Vec3::new(-0.3, -0.7, -1.).normalize_or_zero(), 4.));
-            for (i, position) in [
-                CENTER,
-                Vec3::new(0., -0.36, -2.),
-                Vec3::new(-0.65, -0.07, -2.1),
-                Vec3::new(0.65, -0.07, -2.1),
-            ]
+pub fn run(bytes: &[u8], out: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(out)?;
+    let desktop = dark_ramp(bytes, out, Output::Desktop)?;
+    let shared = dark_ramp(bytes, out, Output::Shared)?;
+    assert!(
+        desktop
+            .iter()
+            .zip(&shared)
+            .all(|(a, b)| a.abs_diff(*b) <= 2),
+        "shared and desktop dark ramps differ"
+    );
+    let (mut scene, models) = room()?;
+    let mut gpu = VulkanDevice::with_validation(Capabilities::BASE_INSTANCE)?;
+    gpu.register_manifest(bytes)?;
+    let mut serial = 0;
+    for (label, size) in [
+        ("reference", [640, 480]),
+        ("quest", [1680, 1760]),
+        ("pcvr", [2112, 2304]),
+    ] {
+        let eyes = [-1., 1.].map(|sign| {
+            let pose = Pose {
+                translation: Vec3::new(0.032 * sign, 0., 0.),
+                ..Pose::IDENTITY
+            };
+            let offset = 0.04 * sign;
+            let slopes = if label == "reference" {
+                [-1. + offset, 1. + offset, -0.72, 0.78]
+            } else {
+                let [l, r] = if sign < 0. {
+                    [-0.94247776, 0.6981317]
+                } else {
+                    [-0.6981317, 0.94247776]
+                };
+                [l, r, -0.9599311, 0.7679449].map(tan)
+            };
+            EyeCamera::frustum(pose, slopes, 0.04, size).unwrap()
+        });
+        for (i, frame) in scene
+            .frames(eyes, &models, Output::Readback)?
             .into_iter()
             .enumerate()
-            {
-                out.instance(&(i as u32))
-                    .look(Place(Pose {
-                        translation: position,
-                        ..Pose::IDENTITY
-                    }))
-                    .look(Solid::new(
-                        exact_game_3d::ShapeId(i.min(2) as u32),
-                        exact_game_3d::MaterialId(i.min(2) as u32),
-                    ));
-            }
-        });
-    }
-    fn view(_: &Read, v: &mut ViewTick) {
-        let (pose, slopes) = eye(usize::from(v.anchor("right").is_some()));
-        v.camera(camera(pose, slopes, v.size_pixels()).unwrap());
-    }
-}
-
-fn scene() -> impl FnMut(bool) -> [Frame; 2] {
-    let mut sim = core::Sim::new::<Room>((), 1, core::Identity::default()).unwrap();
-    let view = |id| {
-        View::new(
-            core::ViewId(id),
-            core::Size {
-                width: SIZE[0] as f32,
-                height: SIZE[1] as f32,
-            },
-            1.,
-        )
-        .lit()
-    };
-    let mut left = view(0);
-    let mut right = view(1).with_anchor("right", core::Rect::default());
-    let mut solids = Solids::new();
-    for half in [
-        Vec3::new(0.17, 0.17, 0.17),
-        Vec3::new(1.35, 0.10, 0.85),
-        Vec3::new(0.13, 0.19, 0.13),
-    ] {
-        solids.shape(Shape::cuboid(half));
-    }
-    for rgb in [[1., 0.21, 0.03], [0.1, 0.23, 0.4], [0.05, 0.7, 0.5]] {
-        solids.material(Material::new(rgb).roughness(0.8));
-    }
-    let mut r = Renderer::new(Capabilities::BASE_INSTANCE, 1, 1);
-    r.add(solids);
-    r.add(exact_game_post::Post::builtins().lit());
-    move |first| {
-        r.advance(
-            &mut sim,
-            &mut [&mut left, &mut right],
-            1,
-            &Settings::default(),
-        );
-        std::array::from_fn(|i| {
-            let v = [&left, &right][i];
-            let (pose, slopes) = eye(i);
-            let xr = EyeCamera::frustum(pose, slopes, NEAR, SIZE).unwrap();
-            let vm = ViewMath::of(v.camera().unwrap().0, SIZE);
-            for (a, b) in xr.matrix().iter().zip(vm.matrix()) {
-                assert!((a - b).abs() < 0.00001, "projection {a} vs {b}");
-            }
-            let target = Handle::new(i as u32, 1);
-            let mut frame = r.frame(&sim, v, 1., PresentTarget::SharedTexture(target));
-            use exact_gpu_device::{SampleCount, Size, TextureDesc, TextureUsage};
-            if first {
-                frame.commands.insert(
-                    0,
-                    Command::CreateTexture(
-                        target,
-                        TextureDesc {
-                            size: Size {
-                                width: SIZE[0],
-                                height: SIZE[1],
-                            },
-                            format: TARGET_FORMAT,
-                            usage: TextureUsage::RENDER_ATTACHMENT
-                                | TextureUsage::COPY_SRC
-                                | TextureUsage::TEXTURE_BINDING,
-                            samples: SampleCount::One,
-                            layers: 0,
-                        },
-                    ),
-                );
-                frame.commands.push(Command::ReadTexture {
-                    texture: target,
-                    into: 1,
-                });
-            }
-            frame
-        })
-    }
-}
-
-pub fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let out = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "target/native".into());
-    std::fs::create_dir_all(&out)?;
-    let mut frames = scene();
-    let mut pair = frames(true);
-    let start = std::time::Instant::now();
-    let validator = exact_gpu_bake::SpirvValidator::open(
-        std::env::var_os("SPIRV_VAL").unwrap_or_else(|| "spirv-val".into()),
-    )?;
-    let mut shaders = Vec::new();
-    for frame in &mut pair {
-        for cmd in &mut frame.commands {
-            if let Command::CreateRenderPipeline(_, d) = cmd {
-                let i = d.vertex_entry.offset as usize;
-                // The fullscreen triangle uses vertex_index. Keep the binding but omit
-                // the unused location reported by Vulkan validation on this engine pin.
-                if &frame.bytes[i..i + d.vertex_entry.length as usize] == b"post_vertex" {
-                    assert_eq!(d.vertices.len(), 1);
-                    d.vertices[0].attributes.clear();
-                }
-            }
-        }
-        let mut baked = Vec::new();
-        for (index, cmd) in frame.commands.iter().enumerate() {
-            if let Command::CreateShaderModule(h, span, caps) = cmd {
-                let start = span.offset as usize;
-                let src = std::str::from_utf8(&frame.bytes[start..start + span.length as usize])?;
-                let layouts = frame
-                    .commands
-                    .iter()
-                    .filter_map(|cmd| match cmd {
-                        Command::CreateRenderPipeline(_, d) if d.shader == *h => {
-                            Some(d.vertices.as_slice())
+        {
+            serial += 1;
+            gpu.submit(SubmissionId(serial), &frame);
+            gpu.drain_images()?;
+            let mut got = false;
+            for msg in gpu.poll() {
+                match msg.body {
+                    ReplyBody::Readback {
+                        width,
+                        height,
+                        bytes,
+                        ..
+                    } => {
+                        let eye = eyes[i];
+                        assert_eq!([width, height], Projection::fit(eye)?.pixels);
+                        let marker = centroid(&bytes, width);
+                        let projected = eye.project(CENTRE + Vec3::Z * 0.17).unwrap();
+                        for axis in 0..2 {
+                            let actual =
+                                marker[axis] * size[axis] as f32 / [width, height][axis] as f32;
+                            assert!(
+                                (actual - projected[axis]).abs() < 1.,
+                                "{label} eye {i} axis {axis}: {actual} vs {}",
+                                projected[axis]
+                            );
                         }
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>();
-                let shader = exact_gpu_bake::bake_vulkan(src, &layouts, &validator)?;
-                baked.push((
-                    index,
-                    Command::CreateBakedShaderModule(*h, shader.reflection.key, *caps),
-                ));
-                shaders.push(shader);
-            }
-        }
-        for (i, cmd) in baked {
-            frame.commands[i] = cmd;
-        }
-    }
-    println!("baked {} shaders in {:?}", shaders.len(), start.elapsed());
-    let mut gpu = VulkanDevice::with_validation(Capabilities::BASE_INSTANCE)?;
-    // SAFETY: the entries came directly from the engine baker and SPIR-V validator.
-    unsafe {
-        gpu.register_shaders(shaders)?;
-    }
-    for (i, f) in pair.into_iter().enumerate() {
-        gpu.submit(SubmissionId(i as u64 + 1), &f);
-        gpu.drain_images()?;
-        let mut got = false;
-        for msg in gpu.poll() {
-            match msg.body {
-                ReplyBody::Readback {
-                    width,
-                    height,
-                    bytes,
-                    ..
-                } => {
-                    assert_eq!([width, height], SIZE);
-                    let marker = centroid(&bytes);
-                    println!("eye {i} marker {marker:?}");
-                    // The orange cube's front face is 1.33 m away.
-                    let sign = if i == 0 { -1. } else { 1. };
-                    let expected = 320. - sign * 320. * (0.04 + 0.032 / 1.33);
-                    assert!((marker[0] - expected).abs() < 1. && (marker[1] - 249.6).abs() < 1.);
-                    let path = Path::new(&out).join(format!("eye-{i}.png"));
-                    let mut enc = png::Encoder::new(std::fs::File::create(path)?, width, height);
-                    enc.set_color(png::ColorType::Rgba);
-                    enc.set_depth(png::BitDepth::Eight);
-                    enc.write_header()?.write_image_data(&bytes)?;
-                    got = true;
+                        println!("{label} eye {i} {width}x{height} marker {marker:?}");
+                        let path = out.join(format!("{label}-{i}.png"));
+                        let mut enc =
+                            png::Encoder::new(std::fs::File::create(path)?, width, height);
+                        enc.set_color(png::ColorType::Rgba);
+                        enc.set_depth(png::BitDepth::Eight);
+                        enc.write_header()?.write_image_data(&bytes)?;
+                        got = true;
+                    }
+                    ReplyBody::Fault { reason, .. } => return Err(reason.into()),
+                    ReplyBody::Refused(r) => return Err(format!("refused {r:?}").into()),
+                    _ => {}
                 }
-                ReplyBody::Fault { reason, .. } => return Err(reason.into()),
-                ReplyBody::Refused(r) => return Err(format!("refused {r:?}").into()),
-                _ => {}
             }
+            assert!(got);
         }
-        assert!(got);
-    }
-    // Time a complete pair, including CPU frame construction and queue drain.
-    // No PNG encoding, texture readbacks or pipeline creation in this loop.
-    let mut timings = Vec::new();
-    for n in 0..65 {
-        let start = std::time::Instant::now();
-        for (i, f) in frames(false).into_iter().enumerate() {
-            assert!(!f.commands.is_empty());
-            gpu.submit(SubmissionId(3 + 2 * n + i as u64), &f);
-        }
-        gpu.drain_images()?;
-        for msg in gpu.poll() {
-            match msg.body {
-                ReplyBody::Fault { reason, .. } => return Err(reason.into()),
-                ReplyBody::Refused(r) => return Err(format!("refused {r:?}").into()),
-                _ => {}
+        if label == "reference" {
+            // No PNG encoding, texture readbacks or pipeline creation in this loop.
+            let mut timings = Vec::new();
+            for n in 0..65 {
+                let start = std::time::Instant::now();
+                for f in scene.frames(eyes, &models, Output::Desktop)?.into_iter() {
+                    assert!(!f.commands.is_empty());
+                    gpu.submit(
+                        SubmissionId({
+                            serial += 1;
+                            serial
+                        }),
+                        &f,
+                    );
+                }
+                gpu.drain_images()?;
+                for msg in gpu.poll() {
+                    match msg.body {
+                        ReplyBody::Fault { reason, .. } => return Err(reason.into()),
+                        ReplyBody::Refused(r) => return Err(format!("refused {r:?}").into()),
+                        _ => {}
+                    }
+                }
+                if n >= 5 {
+                    timings.push(start.elapsed());
+                }
             }
-        }
-        if n >= 5 {
-            timings.push(start.elapsed());
+            timings.sort_unstable();
+            println!(
+                "60 desktop pairs including drain, p50 {:?}, p95 {:?}",
+                timings[29], timings[56]
+            );
         }
     }
-    timings.sort_unstable();
-    println!(
-        "60 desktop pairs including drain, p50 {:?}, p95 {:?}",
-        timings[29], timings[56]
-    );
     let messages = gpu.close_with_validation_messages()?;
     if !messages.is_empty() {
         return Err(format!("validation {messages:?}").into());
     }
     Ok(())
 }
-fn centroid(bytes: &[u8]) -> [f32; 2] {
-    let mut sum = [0., 0.];
+fn centroid(bytes: &[u8], width: u32) -> [f32; 2] {
+    let width = width as usize;
+    let mut sum = [0_f64; 2];
     let mut count = 0;
-    for (index, pixel) in bytes.as_chunks::<4>().0.iter().enumerate() {
-        if pixel[0] > 200 && pixel[1] < 175 && pixel[2] < 100 {
-            let width = SIZE[0] as usize;
-            sum[0] += (index % width) as f32 + 0.5;
-            sum[1] += (index / width) as f32 + 0.5;
+    for (i, p) in bytes.as_chunks::<4>().0.iter().enumerate() {
+        if p[0] > 200 && p[1] < 175 && p[2] < 100 {
+            sum[0] += (i % width) as f64 + 0.5;
+            sum[1] += (i / width) as f64 + 0.5;
             count += 1;
         }
     }
     assert!(count > 1000, "missing marker");
-    sum.map(|v| v / count as f32)
+    sum.map(|v| (v / count as f64) as f32)
 }
 
-#[test]
-fn refuses_a_frustum_that_would_stretch_the_image() {
-    let (pose, slopes) = eye(0);
-    assert!(camera(pose, slopes, [480, 480]).is_none());
-    assert!(camera(pose, slopes, SIZE).is_some());
-}
-
-#[test]
-fn translated_and_rotated_view_matches_xr() {
-    let pose = Pose {
-        translation: Vec3::new(1.4, 1.6, -0.3),
-        rotation: core::math::Quat::from_axis_angle(Vec3::new(0., 1., 0.), 0.45),
-        ..Pose::IDENTITY
-    };
-    for i in 0..2 {
-        let slopes = eye(i).1;
-        let view = ViewMath::of(&camera(pose, slopes, SIZE).unwrap(), SIZE);
-        let xr = EyeCamera::frustum(pose, slopes, NEAR, SIZE).unwrap();
-        for (a, b) in xr.matrix().iter().zip(view.matrix()) {
-            assert!((a - b).abs() < 1e-5);
+// Read the same intermediate the OpenXR presentation draw samples. The
+// desktop Readback post variant alone cannot detect linear UNORM banding.
+fn dark_ramp(
+    bundle: &[u8],
+    out: &Path,
+    output: Output,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    use exact_game_3d::{Material, Shape, Solids};
+    use exact_game_quest_vulkan::gpu::{Command, PresentTarget};
+    use exact_vr_native::{Model, Scene};
+    let mut solids = Solids::new();
+    const N: usize = 128;
+    let shape = solids.shape(Shape::cuboid(Vec3::new(1. / N as f32, 0.3, 0.01)));
+    let models = (0..N)
+        .map(|i| {
+            let x = (i as f32 + 0.5) * 2. / N as f32 - 1.;
+            let level = i as f32 / (N - 1) as f32 * 0.055;
+            Model::new(
+                Pose {
+                    translation: Vec3::new(x, 0., -1.01),
+                    ..Pose::IDENTITY
+                },
+                shape,
+                solids.material(Material::new([level; 3]).roughness(1.)),
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut scene = Scene::new(solids)?;
+    let eye = EyeCamera::frustum(Pose::IDENTITY, [-1., 1., -0.25, 0.25], 0.04, [512, 128]).unwrap();
+    let mut gpu = VulkanDevice::with_validation(Capabilities::BASE_INSTANCE)?;
+    gpu.register_manifest(bundle)?;
+    let mut codes = Vec::new();
+    for (index, mut frame) in scene
+        .frames([eye; 2], &models, output)?
+        .into_iter()
+        .enumerate()
+    {
+        let texture = frame
+            .commands
+            .iter()
+            .find_map(|cmd| match cmd {
+                Command::Present {
+                    target: PresentTarget::SharedTexture(t),
+                } => Some(*t),
+                _ => None,
+            })
+            .ok_or("missing ramp presentation")?;
+        frame
+            .commands
+            .push(Command::ReadTexture { texture, into: 1 });
+        gpu.submit(SubmissionId(index as u64 + 1), &frame);
+        gpu.drain_images()?;
+        for reply in gpu.poll() {
+            match reply.body {
+                ReplyBody::Readback {
+                    width,
+                    height,
+                    bytes,
+                    ..
+                } => {
+                    assert_eq!((width, height), (512, 128));
+                    let line = (0..N)
+                        .map(|i| bytes[(64 * 512 + 4 * i + 2) * 4])
+                        .collect::<Vec<_>>();
+                    let levels = line
+                        .iter()
+                        .copied()
+                        .collect::<std::collections::BTreeSet<_>>();
+                    let label = if output == Output::Shared {
+                        "shared"
+                    } else {
+                        "desktop"
+                    };
+                    println!(
+                        "{label} eye {index} dark ramp {} levels {:?}..{:?}",
+                        levels.len(),
+                        levels.first(),
+                        levels.last()
+                    );
+                    let mut enc = png::Encoder::new(
+                        std::fs::File::create(out.join(format!("ramp-{label}-{index}.png")))?,
+                        width,
+                        height,
+                    );
+                    enc.set_color(png::ColorType::Rgba);
+                    enc.set_depth(png::BitDepth::Eight);
+                    enc.write_header()?.write_image_data(&bytes)?;
+                    assert!(levels.len() >= 32, "lost dark ramp precision");
+                    codes.extend(line);
+                }
+                ReplyBody::Fault { reason, .. } => return Err(reason.into()),
+                ReplyBody::Refused(r) => return Err(format!("ramp refused {r:?}").into()),
+                _ => {}
+            }
         }
     }
+    assert_eq!(codes.len(), 2 * N);
+    let messages = gpu.close_with_validation_messages()?;
+    if !messages.is_empty() {
+        return Err(format!("ramp validation {messages:?}").into());
+    }
+    Ok(codes)
 }

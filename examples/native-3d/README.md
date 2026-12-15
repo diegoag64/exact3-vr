@@ -1,40 +1,38 @@
-# Two lit Exact3 views
+# Lit stereo from Exact3
 
-On Windows, install the Vulkan validation layers and put SPIRV-Tools v2025.1
-on PATH (or set `SPIRV_VAL`). From the SDK root run
+Install Vulkan validation layers and put SPIRV-Tools v2025.1 on PATH (or set
+`SPIRV_VAL`). On Windows, run `bun tools/native.mjs` from the SDK root.
+The launcher bakes the stock Solids shader and two post variants offline,
+checks the SPIR-V and pins the manifest digest before building the example.
+The app registers that bundle. It never compiles shaders.
 
-```sh
-cargo run --locked -j4 -p vr-native-3d
-```
+The probe renders the same marker from two eyes at three sizes. The first
+pair uses the 640 × 480 reference frusta. The remaining fixtures use recorded
+Quest 3 and VirtualDesktopXR angles with 1680 × 1760 and 2112 × 2304 outputs.
+These are Windows Vulkan readbacks before presentation, saved in
+`target/native`. The projected marker must agree to within one output pixel.
 
-The probe advances one simulation tick for a pair of 640 × 480 views.
-Both use the engine's Solids, lit materials, sun and post processing.
-The view callback uses an anchor to distinguish the right eye. The eye poses
-and fields of view are fixed fixtures. Each native projection must match
-the SDK's OpenXR camera matrix. The orange marker must land within a pixel
-of its predicted centre in both readbacks.
-
-| Left | Right |
+| Quest geometry, left | Quest geometry, right |
 | --- | --- |
-| ![Left eye](../../docs/native-left.png) | ![Right eye](../../docs/native-right.png) |
+| ![Left](../../docs/native-quest-0.png) | ![Right](../../docs/native-quest-1.png) |
 
-The first pair supplies the shader source and vertex layouts for baking.
-The probe removes the fullscreen pass's unused vertex attribute before
-baking and submission. Only validated SPIR-V is registered with Vulkan.
-The device closes with a check for validation messages. Captures go to
-`target/native/eye-0.png` and `target/native/eye-1.png` by default.
+The shifted perspective lens uses a texture shaped to the angular spans of
+each eye. The host maps the entire texture onto that eye's swapchain image.
+For the recorded Quest geometry the intermediate is 1629 × 1760. This
+preserves the projection without cropping or changing the runtime FOV.
 
-After five warmup pairs, the probe times 60 pairs including CPU work,
-submission and waiting for both eyes. It excludes shader baking and PNG
-readback. These are desktop development timings with validation enabled.
-They cannot predict Quest frame time.
+Use one `exact_vr_native::Scene` per device. Submit both frames in order.
+The scene has a presentation-only world for Exact3 views and lit solids.
+The caller owns the game simulation and supplies both eyes and model poses.
+This first adapter supports opaque cuboids, a sun and the built-in lit post
+pass. The fullscreen shader uses vertex_index so we omit its unused vertex
+attribute. For OpenXR the post shader writes linear values into an sRGB
+attachment. Hardware encodes on store and decodes on sampling for the
+final presentation draw. The probe reads both shared eye textures and
+compares a 128-step dark ramp against desktop output. It requires at least
+32 distinct red values per eye and agreement within two codes per step. The offline baker rejects an
+unexpected colour conversion in the pinned shader.
 
-## Limits before a headset port
-
-A shifted perspective lens represents asymmetric frusta when the ratio of
-the tangent spans matches the viewport aspect. The adapter refuses other
-ratios to avoid stretching. A live client would need a projection that
-accepts independent spans or a matching subviewport. It would also need
-to bake the shader set at build time and qualify the result against real
-OpenXR images. This probe leaves the runtime, Workshop and game renderers
-unchanged.
+The reference timing covers 60 pairs after five warmups, including the drain
+but excluding readback and PNG writing. Validation stays on. These timings
+describe desktop development builds only.

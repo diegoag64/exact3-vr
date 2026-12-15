@@ -546,9 +546,14 @@ dependencies = [
 name = "exact-vr-native"
 version = "0.1.0"
 dependencies = [
+ "exact-game-3d",
  "exact-game-core",
+ "exact-game-data",
+ "exact-game-post",
  "exact-game-quest-vulkan",
  "exact-game-render-core",
+ "exact-gpu-bake",
+ "exact-gpu-manifest",
 ]
 
 [[package]]
@@ -1337,9 +1342,9 @@ dependencies = [
  "exact-game-post",
  "exact-game-quest-vulkan",
  "exact-game-render-core",
- "exact-gpu-bake",
  "exact-gpu-device",
  "exact-gpu-vulkan",
+ "exact-vr-native",
  "png",
 ]
 
