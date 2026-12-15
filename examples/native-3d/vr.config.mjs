@@ -6,7 +6,7 @@ export default {
   qualification:{complete:"Native closed",report},
 };
 
-export function report(log,{bench=false,soak=false,expectedHz=bench?90:null}={}) {
+export function report(log,{bench=false,soak=false,counter=false,samples="2",expectedHz=bench?90:null}={}) {
   const result=log.match(/NATIVE_OK focused=(\d+) build_p50_us=(\d+) build_p95_us=(\d+)/);
   const steady=log.match(/NATIVE_STEADY .*/);
   if (!result || !steady || !log.includes("Native closed") ||
@@ -15,11 +15,13 @@ export function report(log,{bench=false,soak=false,expectedHz=bench?90:null}={})
       log.includes("Vulkan live validation complete")===bench ||
       log.includes("Vulkan live validation enabled")===bench)
     throw Error("Incomplete native stereo check or unexpected validation mode");
+  if (counter!==log.includes(`NATIVE_COUNTER samples=${samples} ticket=done`) || (!counter && log.includes("NATIVE_COUNTER")))
+    throw Error("Unexpected native scene or unfinished panel");
   const focused=+result[1];
   const steadyMs=Number(log.match(/NATIVE_SOAK steady_ms=(\d+)/)?.[1]??0);
   if (soak ? !bench || steadyMs<600000 || focused<=180 : focused!==1080 || steadyMs)
     throw Error("Unexpected native workload length");
-  const summary={...rates(log,focused,expectedHz),geometry:steady[0],focused,steadyMs,buildMedianUs:+result[2],buildP95Us:+result[3]};
+  const summary={workload:counter?`counter-${samples}x`:'room-1x',...rates(log,focused,expectedHz),geometry:steady[0],focused,steadyMs,buildMedianUs:+result[2],buildP95Us:+result[3]};
   if (!bench) return {...summary,validation:"passed"};
   // qualifyConsumer captures only this APK's pid. Skip the first partial row.
   const rows=log.slice(steady.index,result.index).split("\n")
@@ -34,7 +36,8 @@ export function report(log,{bench=false,soak=false,expectedHz=bench?90:null}={})
   if (metric(/\bFPS=\d+\/(\d+)\b/).some(hz=>hz!==expectedHz))
     throw Error("VrApi display rate differs from "+expectedHz+" Hz");
   const sum=(a,b)=>a+b;
+  const minimumFps=Math.min(...metric(/FPS=(\d+)\//));
   return {...summary,samples:app.length,appMedianMs:app[Math.floor((app.length-1)/2)],
-    appP95Ms:app[Math.ceil(.95*app.length)-1],minimumFps:Math.min(...metric(/FPS=(\d+)\//)),
+    appP95Ms:app[Math.ceil(.95*app.length)-1],minimumFps,meetsFpsTarget:minimumFps>=expectedHz,
     stale:metric(/Stale=(\d+)/).reduce(sum),tears:metric(/Tear=(\d+)/).reduce(sum)};
 }

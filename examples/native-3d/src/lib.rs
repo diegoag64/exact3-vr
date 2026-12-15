@@ -1,6 +1,6 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #![cfg(any(windows, target_os = "android"))]
-#[cfg(windows)]
+mod counter;
 mod fixture;
 #[cfg(windows)]
 mod probe;
@@ -46,7 +46,19 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
     if option_env!("EXACT_VK_SCRIPTED") != Some("1") {
         return Err("requires isolated scripted APK".into());
     }
-    let (mut scene, models) = room::room()?;
+    let samples = option_env!("EXACT_NATIVE_COUNTER");
+    let counter = samples.is_some() && cfg!(target_os = "android");
+    let mut ticket = counter::Ticket::default();
+    let (mut scene, models) = if counter {
+        counter::build(if samples == Some("1") {
+            host::gpu::SampleCount::One
+        } else {
+            host::gpu::SampleCount::Two
+        })?
+    } else {
+        let (scene, models) = room::room()?;
+        (scene, [models, Vec::new()])
+    };
     let mut refresh = host::TestRefresh::configure(&mut headset)?;
     headset.register_manifest(bytes)?;
     let mut n = 0u32;
@@ -90,7 +102,10 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
             view.pose.orientation.w = 1.;
         }
         let eyes = pair.cameras(0.04)?;
-        let frames = scene.frames(eyes, &models, Output::Shared)?;
+        if counter && pair.focused {
+            ticket.script(n);
+        }
+        let frames = scene.frames(eyes, &models[usize::from(ticket.ready)], Output::Shared)?;
         if pair.focused {
             if n == 180 {
                 steady = Some(std::time::Instant::now());
@@ -112,6 +127,15 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
     })?;
     if (!soak && n != 1080) || costs.is_empty() {
         return Err(format!("incomplete native run {n}").into());
+    }
+    if counter {
+        if !ticket.ready {
+            return Err("script missed ticket".into());
+        }
+        host::log(
+            false,
+            &format!("NATIVE_COUNTER samples={} ticket=done", samples.unwrap()),
+        );
     }
     costs.sort_unstable();
     host::log(
@@ -137,7 +161,11 @@ pub unsafe extern "system" fn Java_dev_exact_quest_QuestActivity_run(
 ) {
     // SAFETY: Called on the attached activity thread. Nothing escapes the call.
     match std::panic::catch_unwind(|| unsafe {
-        android::run(env, activity, shaders, Capabilities::BASE_INSTANCE, run)
+        let mut caps = Capabilities::BASE_INSTANCE;
+        if option_env!("EXACT_NATIVE_COUNTER") == Some("2") {
+            caps = caps | Capabilities::SAMPLE_COUNT_TWO;
+        }
+        android::run(env, activity, shaders, caps, run)
     }) {
         Ok(Ok(())) => host::log(false, "Native closed"),
         Ok(Err(error)) => host::log(true, &format!("Native failed: {error}")),
