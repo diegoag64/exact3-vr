@@ -1,6 +1,6 @@
 # Versioning and migration
 
-The 0.1.0 line is experimental. Pin complete Git commits and commit Cargo.lock.
+The SDK is experimental. Pin complete Git commits and commit Cargo.lock.
 A tag identifies a tested source tree. It does not imply compatibility with future Exact3 main.
 The code is consumed directly from Git.
 
@@ -8,12 +8,35 @@ The code is consumed directly from Git.
 | --- | --- | --- | --- |
 | Pre-version snapshots through 52427a0 | db3880bb6 | Workshop-specific launcher | Legacy pins stay reproducible |
 | 0.1.0 release | [c59c4965a](https://github.com/expo/exact3/commit/c59c4965a17357dba379346e64f1151d8fc6768f) | vr.config.mjs and paired upgrade | Windows x64 desktop replay and PCVR build, Android arm64 Quest 3 |
-| Development | [31469b32](https://github.com/expo/exact3/commit/31469b32e8dbed3ae07934bfad9688d4b77e728b) | Workshop and Studio | Check both generated projects and the consumer before tagging |
+| 0.2.0 candidate | [31469b32](https://github.com/expo/exact3/commit/31469b32e8dbed3ae07934bfad9688d4b77e728b) | Workshop and Studio | Check both generated projects and the consumer before tagging |
 | Other revisions | Explicit candidate SHA | Local compatibility run required | Unqualified until checked |
 
 The external renderer uses a two-pass Vulkan path. Direct multiview and
 foveation from the comparison fork are outside this version. Desktop replay
 checks projected images and recorded state. It cannot verify headset comfort.
+
+## Moving to the 0.2.0 candidate
+
+Use a full SDK commit until there is a published tag. In a generated
+project run `bun tools/vr.mjs upgrade SDK_SHA`. Review the changed Git
+dependencies and lockfile together. Rebuild baked shader bundles with that
+checkout and run `bun tools/vr.mjs check`. To roll back, restore the old
+manifests and lockfile together and rebake.
+
+Workshop remains the default. Existing projects keep their own renderer.
+Use `bun tools/vr.mjs new ../my_lane --native` in the SDK for a new Studio
+project. The [native counter](../examples/native-3d) demonstrates a
+separate path for rigid glTF assets. It does not replace the starter.
+
+### Native rendering limits
+
+On Quest 3 the four-solid room maintained at least 90 FPS in a ten-minute
+run. VrApi also reported 164 tears across 599 steady samples. The heavier
+[prep counter](../examples/native-3d) reached a minimum of 65 FPS at both
+1× and 2× MSAA. At 2× its median App time was 13.60 ms across 13 steady
+samples. Both tests used development builds, 1680 × 1760 per eye, 90 Hz
+and validation off. The counter is a profiling example. Check delivered
+FPS and stale frames separately from the display rate before migrating a game.
 
 ## Released tags
 

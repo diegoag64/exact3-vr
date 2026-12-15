@@ -1,6 +1,6 @@
 # Integration and dependency audit
 
-The starting point is [the tested revision of quest-controls](https://github.com/diegoag64/exact3/tree/65eb662901b418f0e0e4a3178b210fa4145551d5). The workspace resolves every engine crate from [expo/exact3 at c59c4965a](https://github.com/expo/exact3/commit/c59c4965a17357dba379346e64f1151d8fc6768f), which includes [the two Vulkan operations](https://github.com/expo/exact3/pull/1329). There is no engine patch, local engine path, or copied GPU executor.
+The starting point is [the tested revision of quest-controls](https://github.com/diegoag64/exact3/tree/65eb662901b418f0e0e4a3178b210fa4145551d5). The workspace resolves every engine crate from [expo/exact3 at 31469b32](https://github.com/expo/exact3/commit/31469b32e8dbed3ae07934bfad9688d4b77e728b), which includes [the two Vulkan operations](https://github.com/expo/exact3/pull/1329). There is no engine patch, local engine path, or copied GPU executor.
 
 | Fork component | Treatment in this workspace |
 | --- | --- |
@@ -14,7 +14,7 @@ The starting point is [the tested revision of quest-controls](https://github.com
 
 ## What upstream presentation permits
 
-The [borrowed image API](https://github.com/expo/exact3/blob/c59c4965a17357dba379346e64f1151d8fc6768f/gpu/vulkan/src/ffi/borrowed.rs)
+The [borrowed image API](https://github.com/expo/exact3/blob/31469b32e8dbed3ae07934bfad9688d4b77e728b/gpu/vulkan/src/ffi/borrowed.rs)
 accepts a frame presenting one SharedTexture. This allows an extra sRGB
 atlas swapchain using the same public submission path as the eyes.
 The runtime crops it through OpenXR subimages. A changed panel costs
