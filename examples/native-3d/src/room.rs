@@ -36,3 +36,7 @@ pub fn room() -> Result<(Scene, Vec<Model>), String> {
     }
     Ok((Scene::new(solids)?, models))
 }
+
+pub fn motion(n: u32) -> f32 {
+    (n as f32 * std::f32::consts::TAU / 180.).sin() * 0.14
+}

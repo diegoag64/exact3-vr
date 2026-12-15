@@ -6,7 +6,8 @@ The launcher bakes the stock Solids shader and two post variants offline,
 checks the SPIR-V and pins the manifest digest before building the example.
 The app registers that bundle. It never compiles shaders.
 
-The probe renders the same marker from two eyes at three sizes. The first
+The probe renders the same marker from two eyes at three sizes and both
+ends of the scripted lateral motion (frames 45 and 135). The first
 pair uses the 640 × 480 reference frusta. The remaining fixtures use recorded
 Quest 3 and VirtualDesktopXR angles with 1680 × 1760 and 2112 × 2304 outputs.
 These are Windows Vulkan readbacks before presentation, saved in
@@ -54,7 +55,30 @@ Each run uses the actual eye sizes and fields of view and moves a synthetic
 64 mm eye pair through 1,080 focused frames. After 180 warmups, the app
 times CPU frame construction for the next 900 pairs, excluding submission.
 The unvalidated Quest benchmark also reports steady VrApi App, stale
-frames, tears and minimum FPS at 90 Hz. This small scene measures the
+frames, tears and minimum FPS at the targeted rate. This small scene measures the
 renderer path. Use representative content before drawing conclusions about
 a game's budget. The check verifies submission and validation. The separate
 Windows readbacks above verify the marker position.
+
+## Rate policy
+
+The native and Studio compatibility checks follow the active runtime by
+default. They report the display rates OpenXR supplies and count focused
+pairs by predicted cadence. Predictions can span multiple refreshes.
+Without the display extension the report uses predicted cadence as a
+fallback and leaves the display list empty.
+
+Set `EXACT_XR_TEST_HZ` to a positive whole number for one invocation to
+request and verify a specific rate. A mismatch or incomplete frame
+accounting fails the check. The native Quest benchmark defaults to a
+90 Hz target and also verifies the steady VrApi display rate. Compare
+performance only at matching settings. The test variable has no effect
+on normal play.
+
+Example for a targeted run from PowerShell after the unworn preflight
+
+```powershell
+$env:EXACT_XR_TEST_HZ = "72"
+try { bun tools/native.mjs quest-check --unworn }
+finally { Remove-Item Env:EXACT_XR_TEST_HZ }
+```

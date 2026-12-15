@@ -22,14 +22,16 @@ pub fn run(bytes: &[u8], out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let mut gpu = VulkanDevice::with_validation(Capabilities::BASE_INSTANCE)?;
     gpu.register_manifest(bytes)?;
     let mut serial = 0;
-    for (label, size) in [
-        ("reference", [640, 480]),
-        ("quest", [1680, 1760]),
-        ("pcvr", [2112, 2304]),
+    for (label, size, n) in [
+        ("reference", [640, 480], 0),
+        ("quest", [1680, 1760], 0),
+        ("right", [1680, 1760], 45),
+        ("left", [1680, 1760], 135),
+        ("pcvr", [2112, 2304], 0),
     ] {
         let eyes = [-1., 1.].map(|sign| {
             let pose = Pose {
-                translation: Vec3::new(0.032 * sign, 0., 0.),
+                translation: Vec3::new(crate::room::motion(n) + 0.032 * sign, 0., 0.),
                 ..Pose::IDENTITY
             };
             let offset = 0.04 * sign;
