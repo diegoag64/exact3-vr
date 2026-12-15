@@ -543,6 +543,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "exact-vr-native"
+version = "0.1.0"
+dependencies = [
+ "exact-game-core",
+ "exact-game-quest-vulkan",
+ "exact-game-render-core",
+]
+
+[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
