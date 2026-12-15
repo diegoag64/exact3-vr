@@ -3,6 +3,8 @@
 #![cfg(any(windows, target_os = "linux", target_os = "android"))]
 use exact_game_core::{math::Vec2, Camera, Lens};
 use exact_game_quest_vulkan::EyeCamera;
+mod scene;
+pub use scene::{bake_frames, shader_source, Model, Output, Scene};
 
 #[derive(Clone, Copy)]
 pub struct Projection {

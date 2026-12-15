@@ -12,6 +12,6 @@ exact-game-3d.workspace = true
 exact-game-render-core.workspace = true
 exact-game-post.workspace = true
 exact-gpu-device.workspace = true
-exact-gpu-bake = { workspace = true, features = ["vulkan"] }
+exact-vr-native = { path = "../../crates/native" }
 exact-gpu-vulkan.workspace = true
 png = "0.18"

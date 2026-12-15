@@ -34,6 +34,11 @@ export function validateProject(p) {
 
 export function bakeProject(p,target) {
   validateProject(p);
+  return bakeBundle(p,target);
+}
+
+// Also used by the fixed stereo probe without a game replay scenario.
+export function bakeBundle(p,target) {
   const bundle=join(target,"debug",p.shader.bundle);
   mkdirSync(join(target,"debug"),{recursive:true});
   const {package:pkg,example,fromSdk}=p.shader;
