@@ -33,3 +33,25 @@ unexpected colour conversion in the pinned shader.
 The reference timing covers 60 pairs after five warmups, including the drain
 but excluding readback and PNG writing. Validation stays on. These timings
 describe desktop development builds only.
+
+## Automated OpenXR
+
+Use `bun tools/native.mjs quest-check` with `EXACT_XR_VALIDATION_LAYER`
+set to the Android arm64 Vulkan validation library. Use `pcvr-check` to
+stage a Windows executable with the pinned loader, or `quest-bench` to
+build without the validation layer. These commands only build by default.
+
+For a live check follow the [unworn procedure](../../README.md), set
+`ANDROID_SERIAL`, leave the headset off and stationary throughout, and
+append `--unworn`. Start in Home for standalone runs or connect Virtual
+Desktop for PC. These isolated probes move the camera independently of the
+wearer. The launcher restores wear detection and Guardian after each run.
+
+Each run uses the actual eye sizes and fields of view and moves a synthetic
+64 mm eye pair through 1,080 focused frames. After 180 warmups, the app
+times CPU frame construction for the next 900 pairs, excluding submission.
+The unvalidated Quest benchmark also reports steady VrApi App, stale
+frames, tears and minimum FPS at 90 Hz. This small scene measures the
+renderer path. Use representative content before drawing conclusions about
+a game's budget. The check verifies submission and validation. The separate
+Windows readbacks above verify the marker position.
