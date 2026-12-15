@@ -59,3 +59,18 @@ probe executable. The driver requires Virtual Desktop, passes
 `--tracking --unworn`, requests validation and enforces a 60-second timeout.
 The same USB handoff and unworn rules apply. Keep the headset off until
 physical detection and Guardian have been checked again.
+
+## Native stereo soak
+
+After the same standalone preflight use `bun tools/native.mjs quest-soak --unworn`.
+The unvalidated development probe warms up for 180 pairs, then measures
+at least ten minutes by a monotonic clock. It requires uninterrupted focus,
+complete timing, the target display rate (90 Hz by default), and at least
+540 steady VrApi rows. Inspect the minimum FPS, stale and tear totals even
+on success. The launcher bounds the run to twelve minutes. Leave the
+headset unworn until restoration and removal have been verified.
+
+Windows validated frame loops additionally log a module and relative offset
+trace on validation errors. Inspect the first caller outside the loader and
+validation layer. A stack from a different launch cannot identify a handle.
+Keep these traces private. The existing validation callback still fails the run.

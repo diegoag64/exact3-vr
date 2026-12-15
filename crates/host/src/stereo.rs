@@ -486,6 +486,10 @@ fn visible_input(mut input: XrInput, focused: bool) -> XrInput {
     input
 }
 
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod diagnostic;
+
 impl Active {
     fn run(
         &mut self,
@@ -498,6 +502,16 @@ impl Active {
         ) -> Result<Option<[Frame; 2]>>,
     ) -> Result<()> {
         let validation = self.host.validation;
+        #[cfg(windows)]
+        #[allow(unsafe_code)]
+        let _trace = if validation {
+            let binding = self.host.gpu.device().binding()?;
+            // SAFETY: the validated device outlives this scope, including on
+            // callback failure and unwinding. Guard closes it after run returns.
+            Some(unsafe { diagnostic::Trace::attach(binding.instance) }?)
+        } else {
+            None
+        };
         let system = self.host.system;
         let Headset {
             session,

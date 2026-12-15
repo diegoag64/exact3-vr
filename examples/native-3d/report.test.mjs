@@ -23,3 +23,12 @@ test("only complete, steady 90 Hz samples count",()=>{
   for (const changed of [session.replaceAll("/90","/72"),session.replaceAll("Tear","Miss"),session.replaceAll(sample,"")])
     expect(()=>report(changed,{bench:true})).toThrow();
 });
+test("soak needs ten steady minutes and continuous samples",()=>{
+  const long=session.replaceAll("1080","54180").replace(sample.repeat(9),sample.repeat(601))
+    .replace("NATIVE_OK","NATIVE_SOAK steady_ms=600002\nNATIVE_OK");
+  const mode={soak:true,bench:true};
+  expect(report(long,mode).samples).toBe(600);
+  for(const bad of [long.replace("600002","599999"),long.replace(sample.repeat(100),""),session])
+    expect(()=>report(bad,mode)).toThrow();
+  expect(()=>report(long,{bench:true})).toThrow();
+});

@@ -10,10 +10,13 @@ import native from "../examples/native-3d/vr.config.mjs";
 process.chdir(resolve(import.meta.dir,".."));
 const [mode="offscreen", flag, ...extra]=process.argv.slice(2);
 const live=flag==="--unworn";
-const bench=mode==="quest-bench";
-if (!["quest-check","quest-bench","pcvr-check","offscreen"].includes(mode) ||
+const soak=mode==="quest-soak";
+const bench=mode==="quest-bench" || soak;
+if (soak) process.env.EXACT_NATIVE_SOAK="1";
+else delete process.env.EXACT_NATIVE_SOAK;
+if (!["quest-check","quest-bench","quest-soak","pcvr-check","offscreen"].includes(mode) ||
     (flag && !live) || extra.length || (mode==="offscreen" && live))
-  throw Error("Use offscreen, quest-check, quest-bench or pcvr-check. Only use --unworn for unattended live checks.");
+  throw Error("Use offscreen, quest-check, quest-bench, quest-soak or pcvr-check. Only use --unworn for unattended live checks.");
 const expectedHz=testHz(process.env.EXACT_XR_TEST_HZ,bench?90:null);
 if (bench) {
   process.env.EXACT_XR_TEST_HZ=String(expectedHz);
@@ -25,7 +28,7 @@ const target=resolve("target");
 const bundle=bakeBundle(native,target);
 if (mode.startsWith("quest-")) {
   const probe=await packageQuest(native,bundle,true,bench);
-  if (live) console.log(qualifyProject(native,target,probe,{bench,expectedHz,timeoutMs:70000}));
+  if (live) console.log(qualifyProject(native,target,probe,{bench,expectedHz,soak,timeoutMs:soak?720000:70000}));
 } else {
   const executable=buildDesktop(native,target);
   if (mode==="offscreen")

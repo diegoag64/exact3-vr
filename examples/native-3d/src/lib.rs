@@ -48,6 +48,8 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
     let mut refresh = host::TestRefresh::configure(&mut headset)?;
     headset.register_manifest(bytes)?;
     let mut n = 0u32;
+    let soak = cfg!(target_os = "android") && option_env!("EXACT_NATIVE_SOAK") == Some("1");
+    let mut steady = None;
     let mut costs = Vec::with_capacity(900);
     headset.run_stereo(|mut pair| {
         for reply in &pair.replies {
@@ -57,7 +59,17 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
                 _ => {}
             }
         }
-        if n == 1080 {
+        if soak && steady.is_some_and(|t: std::time::Instant| t.elapsed().as_secs() >= 600) {
+            host::log(
+                false,
+                &format!(
+                    "NATIVE_SOAK steady_ms={}",
+                    steady.unwrap().elapsed().as_millis()
+                ),
+            );
+            return Ok(None);
+        }
+        if !soak && n == 1080 {
             return Ok(None);
         }
         if n > 0 && !pair.focused {
@@ -79,6 +91,7 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
         let frames = scene.frames(eyes, &models, Output::Shared)?;
         if pair.focused {
             if n == 180 {
+                steady = Some(std::time::Instant::now());
                 host::log(
                     false,
                     &format!(
@@ -95,7 +108,7 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
         }
         Ok(Some(frames))
     })?;
-    if n != 1080 {
+    if (!soak && n != 1080) || costs.is_empty() {
         return Err(format!("incomplete native run {n}").into());
     }
     costs.sort_unstable();
@@ -103,7 +116,8 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
         false,
         &format!(
             "NATIVE_OK focused={n} build_p50_us={} build_p95_us={}",
-            costs[449], costs[854]
+            costs[(costs.len() - 1) / 2],
+            costs[(costs.len() * 95).div_ceil(100) - 1]
         ),
     );
     Ok(())
