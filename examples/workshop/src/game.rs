@@ -6,7 +6,7 @@ use exact_game_core::{
 };
 use exact_game_xr::{Clock, Panel, XrButton, XrFrame, XrHand, XrInput, XrPose};
 
-use exact_vr_interaction::{nearest_socket, Grab, Grip};
+use exact_vr_interaction::{nearest_socket, ray_hit, Grab, Grip};
 
 pub const HOME: Vec3 = Vec3::new(0.14, -0.24, -0.46);
 pub const RESET: Vec3 = Vec3::new(0., 0.03, -0.93);
@@ -90,7 +90,9 @@ impl Board {
             if !input.head_tracked || !c.active || !c.tracked {
                 continue;
             }
-            if frame.xr_pressed(hand, XrButton::Trigger) && self.panel().hit(c.aim).is_some() {
+            if frame.xr_pressed(hand, XrButton::Trigger)
+                && ray_hit(c, [((), self.panel())], f32::MAX).is_some()
+            {
                 self.position = self.anchor.point(HOME);
                 self.transition(0, hand);
                 break;
