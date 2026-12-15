@@ -1,7 +1,9 @@
-//! Stateless decisions for a simulated hand. Keep ownership, eligible targets,
+//! Fixed-tick interactions for a simulated hand. Keep ownership, eligible targets,
 //! world transforms and any effects in the game's rollback state.
 #![forbid(unsafe_code)]
+mod motion;
 use exact_game_xr::{XrButton, XrController};
+pub use motion::{ray_hit, Attachment, RayHit, Throw};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Grab {

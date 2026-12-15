@@ -6,4 +6,6 @@ license.workspace = true
 publish = false
 
 [dependencies]
+exact-game-core.workspace = true
+exact-game-data.workspace = true
 exact-game-xr.workspace = true
