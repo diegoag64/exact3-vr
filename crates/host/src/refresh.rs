@@ -1,6 +1,33 @@
 //! Optional XR_FB_display_refresh_rate support for the Vulkan host.
 use super::{log, xr, Headset};
 
+/// Opt-in refresh handling for unattended probes. Normal play owns its
+/// preferences. Missing display-rate support leaves the runtime in control.
+#[derive(Default)]
+pub struct TestRefresh {
+    previous: Option<f32>,
+}
+impl TestRefresh {
+    pub fn configure(headset: &mut Headset) -> Result<Self, &'static str> {
+        #[cfg(target_os = "android")]
+        let value = option_env!("EXACT_XR_TEST_HZ").map(str::to_owned);
+        #[cfg(not(target_os = "android"))]
+        let value = std::env::var("EXACT_XR_TEST_HZ").ok();
+        if let Some(value) = value {
+            headset.prefer_refresh_rate(value.parse().map_err(|_| "invalid test refresh rate")?)?;
+        }
+        Ok(Self::default())
+    }
+    pub fn observe(&mut self, frame: &super::StereoFrame) {
+        if frame.focused && self.previous != frame.display_hz {
+            self.previous = frame.display_hz;
+            if let Some(hz) = frame.display_hz {
+                log(false, &format!("XR_DISPLAY hz={hz}"));
+            }
+        }
+    }
+}
+
 type Session = xr::Session<xr::Vulkan>;
 
 impl Headset {
