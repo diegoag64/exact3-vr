@@ -22,6 +22,10 @@ pinned to it, upgrade once by full commit to the newer tooling. Thereafter
 `upgrade vX.Y.Z` resolves the published tag to an immutable commit.
 The SDK checkout's own upgrade command still takes a stock Exact3 SHA.
 
+Projects that use `exact-vr-interaction`, including new Workshop starters,
+need a revision that contains the crate. The `v0.1.0` release predates it.
+See the [project upgrade instructions](projects.md) for choosing a compatible revision.
+
 ## Upgrade a project
 
 1. Commit any current changes. For a generated pre-version project, copy
