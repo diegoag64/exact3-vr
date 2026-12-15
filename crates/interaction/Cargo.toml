@@ -1,0 +1,9 @@
+[package]
+name = "exact-vr-interaction"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+exact-game-xr.workspace = true

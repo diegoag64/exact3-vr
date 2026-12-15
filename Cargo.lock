@@ -259,6 +259,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "exact-game-3d"
+version = "0.1.0"
+source = "git+https://github.com/expo/exact3.git?rev=c59c4965a17357dba379346e64f1151d8fc6768f#c59c4965a17357dba379346e64f1151d8fc6768f"
+dependencies = [
+ "exact-game-asset",
+ "exact-game-clips",
+ "exact-game-clips-indexed",
+ "exact-game-core",
+ "exact-game-render-core",
+ "exact-gpu-device",
+]
+
+[[package]]
 name = "exact-game-android"
 version = "0.1.0"
 source = "git+https://github.com/expo/exact3.git?rev=c59c4965a17357dba379346e64f1151d8fc6768f#c59c4965a17357dba379346e64f1151d8fc6768f"
@@ -296,6 +309,26 @@ dependencies = [
  "exact-game-core",
  "exact-game-derive",
  "exact-gpu-device",
+]
+
+[[package]]
+name = "exact-game-clips"
+version = "0.1.0"
+source = "git+https://github.com/expo/exact3.git?rev=c59c4965a17357dba379346e64f1151d8fc6768f#c59c4965a17357dba379346e64f1151d8fc6768f"
+dependencies = [
+ "exact-game-core",
+ "exact-game-data",
+ "exact-game-math",
+]
+
+[[package]]
+name = "exact-game-clips-indexed"
+version = "0.1.0"
+source = "git+https://github.com/expo/exact3.git?rev=c59c4965a17357dba379346e64f1151d8fc6768f#c59c4965a17357dba379346e64f1151d8fc6768f"
+dependencies = [
+ "exact-game-asset",
+ "exact-game-clips",
+ "exact-game-math",
 ]
 
 [[package]]
@@ -376,6 +409,17 @@ source = "git+https://github.com/expo/exact3.git?rev=c59c4965a17357dba379346e64f
 dependencies = [
  "exact-game-host",
  "exact-gpu-device",
+]
+
+[[package]]
+name = "exact-game-post"
+version = "0.1.0"
+source = "git+https://github.com/expo/exact3.git?rev=c59c4965a17357dba379346e64f1151d8fc6768f#c59c4965a17357dba379346e64f1151d8fc6768f"
+dependencies = [
+ "exact-game-core",
+ "exact-game-data",
+ "exact-game-derive",
+ "exact-game-render-core",
 ]
 
 [[package]]
@@ -489,6 +533,13 @@ dependencies = [
  "exact-game-core",
  "exact-game-xr",
  "exact-gpu-device",
+]
+
+[[package]]
+name = "exact-vr-interaction"
+version = "0.1.0"
+dependencies = [
+ "exact-game-xr",
 ]
 
 [[package]]
@@ -1269,6 +1320,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
+name = "vr-native-3d"
+version = "0.1.0"
+dependencies = [
+ "exact-game-3d",
+ "exact-game-core",
+ "exact-game-post",
+ "exact-game-quest-vulkan",
+ "exact-game-render-core",
+ "exact-gpu-bake",
+ "exact-gpu-device",
+ "exact-gpu-vulkan",
+ "png",
+]
+
+[[package]]
 name = "vr-workshop"
 version = "0.1.0"
 dependencies = [
@@ -1284,6 +1350,7 @@ dependencies = [
  "exact-gpu-manifest",
  "exact-gpu-vulkan",
  "exact-vr-blocks",
+ "exact-vr-interaction",
 ]
 
 [[package]]

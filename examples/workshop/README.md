@@ -16,9 +16,9 @@ OpenXR runtime or audio device is needed for this check.
 Run `bun tools/workshop.mjs sim` for the interactive simulator. The room
 anchors at first tracking. Select hand 3 (right), move it near the striped
 cube with WASD and Q/E, and hold H to grab. The cube turns green. Move it
-and release H to leave it there. Aim at RESET with right drag and press J.
+and release H within 18 cm of a pad to snap to its centre. Aim at RESET with right drag and press J.
 The left hand uses 2, G and F. Each action plays a short tone. Real hardware
-also receives a pulse request. The cube stays where released, with no gravity.
+also receives a pulse request. Outside both pads the cube stays where released, with no gravity.
 
 | Target | Command |
 | --- | --- |
