@@ -45,6 +45,8 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
         return Err("requires isolated scripted APK".into());
     }
     let (mut scene, models) = room::room()?;
+    #[cfg(target_os = "android")]
+    headset.prefer_refresh_rate(90.)?;
     headset.register_manifest(bytes)?;
     let mut n = 0u32;
     let mut costs = Vec::with_capacity(900);
