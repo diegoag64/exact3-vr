@@ -312,6 +312,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "exact-game-asset-bake"
+version = "0.1.0"
+source = "git+https://github.com/expo/exact3.git?rev=31469b32e8dbed3ae07934bfad9688d4b77e728b#31469b32e8dbed3ae07934bfad9688d4b77e728b"
+dependencies = [
+ "exact-game-asset",
+ "exact-game-clips",
+ "exact-game-core",
+]
+
+[[package]]
 name = "exact-game-clips"
 version = "0.1.0"
 source = "git+https://github.com/expo/exact3.git?rev=31469b32e8dbed3ae07934bfad9688d4b77e728b#31469b32e8dbed3ae07934bfad9688d4b77e728b"
@@ -549,6 +559,8 @@ name = "exact-vr-native"
 version = "0.1.0"
 dependencies = [
  "exact-game-3d",
+ "exact-game-asset",
+ "exact-game-asset-bake",
  "exact-game-core",
  "exact-game-data",
  "exact-game-post",
@@ -1340,6 +1352,8 @@ name = "vr-native-3d"
 version = "0.1.0"
 dependencies = [
  "exact-game-3d",
+ "exact-game-asset",
+ "exact-game-asset-bake",
  "exact-game-core",
  "exact-game-post",
  "exact-game-quest-vulkan",

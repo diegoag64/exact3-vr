@@ -9,6 +9,7 @@ use exact_vr_native::{Output, Projection};
 use std::path::Path;
 pub fn run(bytes: &[u8], out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(out)?;
+    materials(bytes, out)?;
     let desktop = dark_ramp(bytes, out, Output::Desktop)?;
     let shared = dark_ramp(bytes, out, Output::Shared)?;
     assert!(
@@ -150,6 +151,123 @@ fn centroid(bytes: &[u8], width: u32) -> [f32; 2] {
 
 // Read the same intermediate the OpenXR presentation draw samples. The
 // desktop Readback post variant alone cannot detect linear UNORM banding.
+fn verify_materials(tag: &str, i: usize, width: u32, height: u32, bytes: &[u8]) {
+    assert_eq!((width, height), (800, 500));
+    let centre = [424usize, 376][i];
+    let count = |left: usize, top: usize, w: usize, h: usize, test: fn(u8, u8, u8) -> bool| {
+        (top..top + h)
+            .flat_map(|y| (left..left + w).map(move |x| 4 * (800 * y + x)))
+            .filter(|&j| test(bytes[j], bytes[j + 1], bytes[j + 2]))
+            .count()
+    };
+    // The top of the centre rail crosses the same subpixel row in both
+    // eyes. Single sampling jumps straight from the teal wall to cream.
+    let mixed = count(centre - 60, 148, 121, 2, |r, _, _| (125..220).contains(&r));
+    println!("materials {tag} eye {i}: {mixed} mixed rail pixels");
+    match tag {
+        "single" => assert_eq!(mixed, 0),
+        "four" => assert!(mixed >= 100, "missing antialiased rail edge"),
+        _ => unreachable!(),
+    }
+    assert!(
+        count(centre - 40, 235, 80, 20, |r, g, b| r > 160
+            && g < 120
+            && b < 90)
+            > 500,
+        "red label"
+    );
+    assert!(
+        count(centre - 60, 151, 120, 39, |r, g, b| r < 145
+            && g > 110
+            && b > 110)
+            > 300,
+        "rail holes"
+    );
+    assert!(
+        count(centre - 60, 151, 120, 39, |r, g, b| r > 200
+            && g > 185
+            && b < 180)
+            > 1500,
+        "opaque rail"
+    );
+    assert!(
+        count(centre + 160, 260, 65, 60, |r, g, b| r > 145
+            && g > 170
+            && b > 170)
+            > 550,
+        "label through pane"
+    );
+    assert!(
+        count(centre - 88, 334, 22, 14, |r, g, b| r < 50
+            && g < 50
+            && b < 50)
+            > 40,
+        "cast shadow"
+    );
+}
+
+fn materials(bytes: &[u8], out: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    use exact_game_quest_vulkan::gpu::SampleCount;
+    for (tag, samples) in [("single", SampleCount::One), ("four", SampleCount::Four)] {
+        let (mut scene, models) = crate::fixture::display(samples)?;
+        let eyes = [-0.032, 0.032].map(|x| {
+            EyeCamera::frustum(
+                crate::fixture::at(x, 0., 0.),
+                [-0.68, 0.68, -0.425, 0.425],
+                0.04,
+                [800, 500],
+            )
+            .unwrap()
+        });
+        let mut gpu = VulkanDevice::with_validation(Capabilities::BASE_INSTANCE)?;
+        gpu.register_manifest(bytes)?;
+        for (i, f) in scene
+            .frames(eyes, &models, Output::Readback)?
+            .into_iter()
+            .enumerate()
+        {
+            gpu.submit(SubmissionId(i as u64 + 1), &f);
+            gpu.drain_images()?;
+            let mut found = false;
+            for r in gpu.poll() {
+                match r.body {
+                    ReplyBody::Readback {
+                        width,
+                        height,
+                        bytes,
+                        ..
+                    } => {
+                        verify_materials(tag, i, width, height, &bytes);
+                        let mut enc = png::Encoder::new(
+                            std::fs::File::create(out.join(format!("materials-{tag}-{i}.png")))?,
+                            width,
+                            height,
+                        );
+                        enc.set_color(png::ColorType::Rgba);
+                        enc.set_depth(png::BitDepth::Eight);
+                        enc.write_header()?.write_image_data(&bytes)?;
+                        found = true;
+                    }
+                    ReplyBody::Fault { reason, .. } => return Err(reason.into()),
+                    ReplyBody::Refused(r) => {
+                        return Err(format!(
+                            "materials refused {r:?} at {:?}",
+                            f.commands.get(r.command_index as usize)
+                        )
+                        .into())
+                    }
+                    _ => {}
+                }
+            }
+            assert!(found);
+        }
+        let messages = gpu.close_with_validation_messages()?;
+        if !messages.is_empty() {
+            return Err(format!("materials validation {messages:?}").into());
+        }
+    }
+    Ok(())
+}
 fn dark_ramp(
     bundle: &[u8],
     out: &Path,

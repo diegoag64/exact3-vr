@@ -1,6 +1,9 @@
 //! A presentation-only Exact world. The application owns simulation time,
 //! input and rollback. Eye poses never enter its deterministic state.
 use super::Projection;
+use exact_game_3d::{ModelAssets, ModelLook, Shadows};
+use exact_game_asset::{Model as AssetId, Shelf};
+
 use exact_game_3d::{MaterialId, ShapeId, Solid, Solids, Sun};
 use exact_game_core::{
     components,
@@ -9,7 +12,7 @@ use exact_game_core::{
     ViewId, ViewTick, World,
 };
 use exact_game_quest_vulkan::{gpu::*, EyeCamera};
-use exact_game_render_core::{Place, Renderer, TARGET_FORMAT};
+use exact_game_render_core::{PassTarget, Place, Renderer, ScheduledPass, TARGET_FORMAT};
 
 #[derive(Clone, Copy, Data)]
 pub struct Model {
@@ -26,6 +29,30 @@ impl Model {
         }
     }
 }
+
+/// Baked rigid glTF models and their colour/data textures. The asset baker runs
+/// on the build host. Only the catalogue and content-addressed records ship.
+#[derive(Clone, Copy)]
+pub struct Assets<'a> {
+    pub catalogue: &'a [u8],
+    pub records: &'a [(u64, &'a [u8])],
+    pub groups: &'a [&'a str],
+}
+
+#[derive(Clone, Copy, Data)]
+pub struct Rigid {
+    pub pose: Pose,
+    id: u64,
+}
+impl Rigid {
+    pub fn named(path: &str, pose: Pose) -> Self {
+        Self {
+            pose,
+            id: AssetId::named(path).0,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Data)]
 struct LensData {
     pose: Pose,
@@ -51,22 +78,26 @@ impl From<Projection> for LensData {
 }
 #[derive(Clone, Data)]
 struct Display {
+    shadows: bool,
     eyes: [LensData; 2],
     #[data(owned)]
     models: Vec<Model>,
+    #[data(owned)]
+    rigid: Vec<Rigid>,
 }
 components! {resources:[Display],}
 struct Stage;
 impl Game for Stage {
-    type Args = ();
+    type Args = bool;
     fn registration() -> Registration {
         Registration::new()
             .list(list())
             .list(exact_game_3d::list())
             .list(exact_game_render_core::list())
     }
-    fn setup(w: &mut World, _: &()) {
+    fn setup(w: &mut World, shadows: &bool) {
         w.insert_resource(Display {
+            shadows: *shadows,
             eyes: [LensData {
                 pose: Pose::IDENTITY,
                 shift: Vec2::ZERO,
@@ -74,13 +105,21 @@ impl Game for Stage {
                 fov: 1.,
             }; 2],
             models: Vec::new(),
+            rigid: Vec::new(),
         });
     }
-    fn tick(_: &mut World, _: &Input, _: &()) {}
+    fn tick(_: &mut World, _: &Input, _: &bool) {}
     fn present(w: &Read, p: &mut Present, _: &Settings) {
         p.global(|out| {
-            out.instance("sun")
-                .look(Sun::new(Vec3::new(-0.3, -0.7, -1.).normalize_or_zero(), 4.));
+            out.instance("sun").look(
+                Sun::new(Vec3::new(-0.3, -0.7, -1.).normalize_or_zero(), 4.)
+                    .shadows(w.resource::<Display>().shadows),
+            );
+            for (i, m) in w.resource::<Display>().rigid.iter().enumerate() {
+                out.instance(&[1u32, i as u32])
+                    .look(Place(m.pose))
+                    .look(ModelLook::of(AssetId(m.id)));
+            }
             for (i, m) in w.resource::<Display>().models.iter().enumerate() {
                 out.instance(&(i as u32))
                     .look(Place(m.pose))
@@ -99,6 +138,8 @@ impl Game for Stage {
 pub struct Scene {
     sim: Sim,
     renderer: Renderer,
+    samples: SampleCount,
+    assets: Option<ModelAssets>,
     views: [View; 2],
     targets: Option<([[u32; 2]; 2], u32, Output)>,
 }
@@ -111,9 +152,70 @@ pub enum Output {
 
 impl Scene {
     pub fn new(solids: Solids) -> Result<Self, String> {
-        let mut renderer = Renderer::new(Capabilities::BASE_INSTANCE, 1, 1);
+        Self::build(solids, SampleCount::One, None)
+    }
+
+    /// Enable textured models, cutouts, blended panes and a single near shadow
+    /// cascade. Request SAMPLE_COUNT_TWO from the device before selecting 2x.
+    pub fn with_assets(
+        solids: Solids,
+        samples: SampleCount,
+        assets: Assets<'_>,
+    ) -> Result<Self, String> {
+        Self::build(solids, samples, Some(assets))
+    }
+
+    fn build(
+        mut solids: Solids,
+        samples: SampleCount,
+        pack: Option<Assets<'_>>,
+    ) -> Result<Self, String> {
+        let mut caps = Capabilities::BASE_INSTANCE;
+        if samples == SampleCount::Two {
+            caps = caps | Capabilities::SAMPLE_COUNT_TWO;
+        }
+        let mut renderer = Renderer::new(caps, 1, 1);
+        renderer.msaa(samples);
+        let mut assets = None;
+        if let Some(p) = pack {
+            let m = ModelAssets::new(Shelf::default(), p.catalogue)
+                .map_err(|e| format!("model catalogue: {e:?}"))?;
+            solids.models(m.clone());
+            solids.panes();
+            solids.shadows(Shadows::new().cascades(1).size(512).distance(6.));
+            assets = Some(m);
+        }
         renderer.add(solids);
         renderer.add(exact_game_post::Post::builtins().lit());
+        if let (Some(m), Some(p)) = (&assets, pack) {
+            for name in p.groups {
+                let mut group = m
+                    .group(name, 4 << 20)
+                    .map_err(|e| format!("group {name}: {e:?}"))?;
+                // Recording a model adds the digests of its referenced pictures.
+                loop {
+                    let Some(digest) = group.wanted().next() else {
+                        break;
+                    };
+                    let (_, data) = p
+                        .records
+                        .iter()
+                        .find(|(h, _)| *h == digest)
+                        .ok_or_else(|| format!("missing model record {digest}"))?;
+                    group
+                        .record(digest, data.to_vec())
+                        .map_err(|e| format!("model record: {e:?}"))?;
+                }
+                while !group
+                    .step(&mut renderer)
+                    .map_err(|e| format!("model upload: {e:?}"))?
+                {
+                    if group.written() == 0 {
+                        return Err(format!("incomplete model group {name}"));
+                    }
+                }
+            }
+        }
         let view = |id| {
             View::new(
                 ViewId(id),
@@ -126,8 +228,11 @@ impl Scene {
             .lit()
         };
         Ok(Self {
-            sim: Sim::new::<Stage>((), 1, Identity::default()).map_err(|e| format!("{e:?}"))?,
+            sim: Sim::new::<Stage>(assets.is_some(), 1, Identity::default())
+                .map_err(|e| format!("{e:?}"))?,
             renderer,
+            samples,
+            assets,
             views: [
                 view(0),
                 view(1).with_anchor("right", exact_game_core::Rect::default()),
@@ -135,6 +240,25 @@ impl Scene {
             targets: None,
         })
     }
+    /// Replace the snapshot for both eyes. A missing asset leaves the old snapshot intact.
+    pub fn place(&mut self, objects: &[Rigid]) -> Result<(), String> {
+        for object in objects {
+            if !self
+                .assets
+                .as_ref()
+                .is_some_and(|a| a.ready(AssetId(object.id)))
+            {
+                return Err(format!("unavailable rigid model {}", object.id));
+            }
+        }
+        self.sim.edit(|w| {
+            let mut d = w.resource_mut::<Display>();
+            d.rigid.clear();
+            d.rigid.extend_from_slice(objects);
+        });
+        Ok(())
+    }
+
     /// Submit both frames in order on the same device. Each view owns its colour
     /// texture. A size change retires the old allocation on that device's queue.
     pub fn frames(
@@ -204,14 +328,28 @@ impl Scene {
         let [left, right] = &mut self.views;
         self.renderer
             .advance(&mut self.sim, &mut [left, right], 1, &Settings::default());
-        Ok(std::array::from_fn(|i| {
+        let frames = std::array::from_fn(|i| {
             let target = Handle::new(base + i as u32, 1);
-            let mut f = self.renderer.frame(
-                &self.sim,
-                &self.views[i],
-                1.,
-                PresentTarget::SharedTexture(target),
-            );
+            let present = PresentTarget::SharedTexture(target);
+            let mut f = if self.assets.is_some() {
+                // Only linear producers draw here. The default encoded pass
+                // would load scene depth and force single sampling. Resolve
+                // the scene into the tone map and let Exact3 merge sun passes.
+                let passes = [
+                    ScheduledPass::color()
+                        .named("post.scene")
+                        .target(PassTarget::Linear("post.scene", sizes[i])),
+                    ScheduledPass::color()
+                        .named("post")
+                        .clear(None, true)
+                        .reads(&["post.scene"])
+                        .effect(0),
+                ];
+                self.renderer
+                    .frame_lit_scheduled(&self.sim, &self.views[i], 1., present, &passes)
+            } else {
+                self.renderer.frame(&self.sim, &self.views[i], 1., present)
+            };
             // Render-core's encoded targets are UNORM. For the final XR
             // pass, hardware encodes on store and decodes on sampling. That
             // preserves dark tones without double encoding on presentation.
@@ -265,7 +403,64 @@ impl Scene {
                 });
             }
             f
-        }))
+        });
+        if old.is_none() && self.assets.is_some() {
+            verify_samples(&frames, self.samples)?;
+        }
+        Ok(frames)
+    }
+}
+
+// Both eyes can share the same allocation. Inspect the first pair in
+// submission order so a view declared by the left eye is visible to the right.
+fn verify_samples(frames: &[Frame; 2], expected: SampleCount) -> Result<(), String> {
+    let mut textures = Vec::new();
+    let mut views = Vec::new();
+    for (eye, frame) in frames.iter().enumerate() {
+        let mut scene = None;
+        for cmd in &frame.commands {
+            match cmd {
+                Command::CreateTexture(texture, desc) => textures.push((*texture, desc.samples)),
+                Command::CreateTextureView(view, texture) => views.push((*view, *texture)),
+                Command::BeginRenderPass(pass) if !pass.colors.is_empty() => {
+                    scene = Some(pass);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let pass = scene.ok_or("missing native scene pass")?;
+        let samples = |id| {
+            let (_, texture) = views.iter().rev().find(|(view, _)| *view == id)?;
+            textures
+                .iter()
+                .rev()
+                .find(|(t, _)| t == texture)
+                .map(|(_, s)| *s)
+        };
+        let color = &pass.colors[0];
+        let depth = pass.depth.as_ref().and_then(|d| samples(d.view));
+        let resolve = if expected == SampleCount::One {
+            color.resolve.is_none()
+        } else {
+            color.resolve.and_then(samples) == Some(SampleCount::One)
+        };
+        if samples(color.view) != Some(expected) || depth != Some(expected) || !resolve {
+            return Err(format!(
+                "eye {eye} expected {expected:?} scene attachments, got colour {:?}, depth {depth:?}, resolve {:?}",
+                samples(color.view), color.resolve.and_then(samples)
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn single_sample_commands_cannot_qualify_as_multisampled() {
+    let frames = bake_frames(Output::Shared).unwrap();
+    verify_samples(&frames, SampleCount::One).unwrap();
+    for count in [SampleCount::Two, SampleCount::Four] {
+        assert!(verify_samples(&frames, count).is_err());
     }
 }
 
@@ -285,6 +480,14 @@ pub fn shader_source(src: &str, output: Output) -> Result<std::borrow::Cow<'_, s
 }
 /// Obtain the pinned Solids and post pipelines for the offline baker.
 pub fn bake_frames(output: Output) -> Result<[Frame; 2], String> {
+    bake_variant(output, None, SampleCount::One, &[])
+}
+pub fn bake_variant(
+    output: Output,
+    pack: Option<Assets<'_>>,
+    samples: SampleCount,
+    objects: &[Rigid],
+) -> Result<[Frame; 2], String> {
     let mut solids = Solids::new();
     let shape = solids.shape(exact_game_3d::Shape::cuboid(Vec3::ONE));
     let material = solids.material(exact_game_3d::Material::new([1.; 3]));
@@ -297,5 +500,7 @@ pub fn bake_frames(output: Output) -> Result<[Frame; 2], String> {
         material,
     );
     let eye = EyeCamera::frustum(Pose::IDENTITY, [-1., 1., -1., 1.], 0.04, [256, 256]).unwrap();
-    Scene::new(solids)?.source([eye; 2], &[model], output)
+    let mut scene = Scene::build(solids, samples, pack)?;
+    scene.place(objects)?;
+    scene.source([eye; 2], &[model], output)
 }

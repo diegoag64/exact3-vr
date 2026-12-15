@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+exact-game-asset.workspace = true
 exact-game-3d.workspace = true
 exact-game-data.workspace = true
 exact-game-post.workspace = true
@@ -15,4 +16,5 @@ exact-game-quest-vulkan = { path = "../host" }
 exact-game-render-core.workspace = true
 
 [target.'cfg(not(target_os = "android"))'.dev-dependencies]
+exact-game-asset-bake.workspace = true
 exact-gpu-bake = { workspace = true, features = ["vulkan"] }

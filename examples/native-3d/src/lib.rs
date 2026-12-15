@@ -1,6 +1,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #![cfg(any(windows, target_os = "android"))]
 #[cfg(windows)]
+mod fixture;
+#[cfg(windows)]
 mod probe;
 mod room;
 use exact_game_quest_vulkan::{
