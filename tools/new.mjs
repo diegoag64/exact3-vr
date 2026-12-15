@@ -16,7 +16,7 @@ const starter=join(root,"examples/workshop");
 const manifest=readFileSync(join(starter,"Cargo.toml"),"utf8")
   .replace('name = "vr-workshop"','name = "vr-'+name+'"')
   .replace(/^([\w-]+)(?:\.workspace = true| = \{ path = .+)\r?$/gm,(_,pkg)=>{
-    const external=["exact-game-xr","exact-vr-blocks","exact-game-quest-vulkan"].includes(pkg);
+    const external=["exact-game-xr","exact-vr-blocks","exact-vr-interaction","exact-game-quest-vulkan"].includes(pkg);
     const repository=external?"diegoag64/exact3-vr":"expo/exact3";
     const features=pkg==="exact-game-quest-vulkan"?', features = ["simulator"]':"";
     return pkg+' = { git = "https://github.com/'+repository+'.git", rev = "'+(external?revision:engine)+'"'+features+' }';

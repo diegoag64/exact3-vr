@@ -492,6 +492,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "exact-vr-interaction"
+version = "0.1.0"
+dependencies = [
+ "exact-game-xr",
+]
+
+[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1284,6 +1291,7 @@ dependencies = [
  "exact-gpu-manifest",
  "exact-gpu-vulkan",
  "exact-vr-blocks",
+ "exact-vr-interaction",
 ]
 
 [[package]]

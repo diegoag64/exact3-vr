@@ -11,6 +11,7 @@ crate-type = ["rlib", "cdylib"]
 exact-game-core.workspace = true
 exact-game-data.workspace = true
 exact-game-xr.workspace = true
+exact-vr-interaction = { path = "../../crates/interaction" }
 
 [target.'cfg(any(windows, target_os = "android"))'.dependencies]
 exact-vr-blocks = { path = "../../crates/blocks" }

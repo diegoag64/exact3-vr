@@ -6,6 +6,8 @@ use exact_game_core::{
 };
 use exact_game_xr::{Clock, Panel, XrButton, XrFrame, XrHand, XrInput, XrPose};
 
+use exact_vr_interaction::{nearest_socket, Grab, Grip};
+
 pub const HOME: Vec3 = Vec3::new(0.14, -0.24, -0.46);
 pub const RESET: Vec3 = Vec3::new(0., 0.03, -0.93);
 
@@ -57,14 +59,27 @@ impl Board {
         }
         if let Some(hand) = self.owner {
             let c = input.hand(hand);
-            if interrupted || !input.head_tracked || !c.tracked || !c.active {
+            let action = Grip {
+                holding: true,
+                interrupted: interrupted || !input.head_tracked,
+                ..Grip::default()
+            }
+            .decide(c);
+            if action == Grab::Cancel {
                 self.owner = None;
                 self.position = self.anchor.point(HOME);
                 self.scene = 0;
                 return;
             }
             self.position = c.grip.position;
-            if !c.down(XrButton::Squeeze) {
+            if action == Grab::Release {
+                let pads = [-0.16, 0.16].map(|x| {
+                    let center = self.anchor.point(Vec3::new(x, HOME.y, HOME.z));
+                    (center, (center - self.position).length())
+                });
+                if let Some(center) = nearest_socket(pads, 0.18) {
+                    self.position = center;
+                }
                 self.owner = None;
                 self.transition(2, hand);
             }
@@ -80,7 +95,12 @@ impl Board {
                 self.transition(0, hand);
                 break;
             }
-            if frame.xr_pressed(hand, XrButton::Squeeze)
+            let grip = Grip {
+                pressed: frame.xr_pressed(hand, XrButton::Squeeze),
+                interrupted,
+                ..Grip::default()
+            };
+            if grip.decide(c) == Grab::Start
                 && c.down(XrButton::Squeeze)
                 && (c.grip.position - self.position).length() <= 0.13
             {
@@ -206,9 +226,28 @@ mod tests {
             events.iter().map(|p| p.0).collect::<Vec<_>>(),
             ["held", "placed", "ready"]
         );
-        assert!(events[1].1.x < 0.);
+        assert_eq!(
+            events[1].1,
+            session
+                .board()
+                .anchor
+                .point(Vec3::new(-0.16, HOME.y, HOME.z))
+        );
         assert_eq!(events[0].1, events[2].1);
         assert_eq!(session.sim.hash(), 0x44cd6a89357f8c91);
+    }
+    #[test]
+    fn release_outside_both_sockets_stays_free() {
+        let mut s = Session::new().unwrap();
+        for n in 0..91 {
+            let mut input = sample(n);
+            if n >= 60 {
+                input.hands[1].grip.position.x = 0.65;
+            }
+            s.update(input, n as i64 * 11_111_111).unwrap();
+        }
+        assert_eq!(s.scene(), "placed");
+        assert_eq!(s.board().position.x, 0.65);
     }
     #[test]
     fn focus_cycle_cancels_without_feedback() {
