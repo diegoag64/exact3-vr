@@ -86,7 +86,10 @@ finally { Remove-Item Env:EXACT_XR_TEST_HZ }
 ## Rigid models
 
 The offscreen check renders an original textured glTF tin at 1× and
-4× MSAA. Both eyes must show the red label, holes in the cutout rail,
+4× MSAA. The first stereo pair must bind the requested sample count for
+scene colour and depth. Multisampled scenes resolve into a single-sample
+texture before tone mapping. The probe checks for partial coverage at
+the top edge of the rail only in the 4× images. Both eyes must show the red label, holes in the cutout rail,
 the label behind a blue pane and a cast shadow. Inspect the PNG pairs in
 `target/native/materials-*.png`. Run `bun crates/native/fixtures/generate.mjs`
 to regenerate the source model and textures. The example build script
