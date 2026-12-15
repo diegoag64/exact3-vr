@@ -20,6 +20,10 @@ export function report(log,{bench=false,soak=false,expectedHz=bench?90:null}={})
   if (soak ? !bench || steadyMs<600000 || focused<=180 : focused!==1080 || steadyMs)
     throw Error("Unexpected native workload length");
   const summary={...rates(log,focused,expectedHz),geometry:steady[0],focused,steadyMs,buildMedianUs:+result[2],buildP95Us:+result[3]};
+  // The runtime also records transitions that happen between submissions.
+  // Ignore startup and the normal exit after the final timed frame.
+  if (soak && /\bsession (?:VISIBLE|SYNCHRONIZED|STOPPING|IDLE)\b/.test(log.slice(steady.index,log.indexOf("NATIVE_SOAK"))))
+    throw Error("Interrupted native soak");
   if (!bench) return {...summary,validation:"passed"};
   // qualifyConsumer captures only this APK's pid. Skip the first partial row.
   const rows=log.slice(steady.index,result.index).split("\n")

@@ -28,6 +28,9 @@ test("soak needs ten steady minutes and continuous samples",()=>{
     .replace("NATIVE_OK","NATIVE_SOAK steady_ms=600002\nNATIVE_OK");
   const mode={soak:true,bench:true};
   expect(report(long,mode).samples).toBe(600);
+  const cycle="session VISIBLE\nsession FOCUSED\n";
+  expect(()=>report(long.replace(sample,sample+cycle),mode)).toThrow("Interrupted");
+  expect(report(cycle+long.replace("NATIVE_OK","session VISIBLE\nNATIVE_OK"),mode).samples).toBe(600);
   for(const bad of [long.replace("600002","599999"),long.replace(sample.repeat(100),""),session])
     expect(()=>report(bad,mode)).toThrow();
   expect(()=>report(long,{bench:true})).toThrow();
