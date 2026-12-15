@@ -31,6 +31,9 @@ impl Projection {
             return Err("invalid angular span".into());
         }
         let top = h.min((w as f32 / ratio).floor() as u32);
+        // Rounding scales the slopes around the optical axis. Only a
+        // symmetric lens places that axis half a viewport from both edges.
+        let farthest = w as f32 * (0.5 + 0.5 * shift.x.abs());
         let mut best = None;
         let mut error = f32::INFINITY;
         for height in (top.saturating_sub(7).max(1)..=top).rev() {
@@ -39,7 +42,7 @@ impl Projection {
             if width == 0 || width > w {
                 continue;
             }
-            let drift = (1. - exact / width as f32) * w as f32 * 0.5;
+            let drift = (1. - exact / width as f32).abs() * farthest;
             if drift < error {
                 best = Some([width, height]);
                 error = drift;
@@ -97,6 +100,25 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn asymmetric_limit_applies_to_the_farther_edge() {
+        // At 1680 square the centred estimate is 0.462 px, but the
+        // farther edge moves by 0.601 px. Mirror to cover either eye.
+        for [left, right] in [[-1.3, 0.6989], [-0.6989, 1.3]] {
+            let eye =
+                EyeCamera::frustum(Pose::IDENTITY, [left, right, -1., 1.], 0.04, [1680, 1760])
+                    .unwrap();
+            assert!(Projection::fit(eye).is_err());
+        }
+        let centred = EyeCamera::frustum(
+            Pose::IDENTITY,
+            [-0.99945, 0.99945, -1., 1.],
+            0.04,
+            [1680, 1760],
+        )
+        .unwrap();
+        assert!(Projection::fit(centred).is_ok());
     }
     #[test]
     fn refuses_unrepresentable_aspect() {
