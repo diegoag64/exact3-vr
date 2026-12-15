@@ -5,7 +5,10 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
-[target.'cfg(windows)'.dependencies]
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[target.'cfg(any(windows, target_os = "android"))'.dependencies]
 exact-game-quest-vulkan = { path = "../../crates/host" }
 exact-game-core.workspace = true
 exact-game-3d.workspace = true
@@ -13,5 +16,7 @@ exact-game-render-core.workspace = true
 exact-game-post.workspace = true
 exact-gpu-device.workspace = true
 exact-vr-native = { path = "../../crates/native" }
+
+[target.'cfg(windows)'.dependencies]
 exact-gpu-vulkan.workspace = true
 png = "0.18"

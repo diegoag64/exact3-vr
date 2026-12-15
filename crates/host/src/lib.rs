@@ -39,6 +39,7 @@ pub use capture::Capture;
 
 mod camera;
 mod refresh;
+pub use refresh::TestRefresh;
 mod stereo;
 pub use camera::EyeCamera;
 pub use stereo::{Layers, StereoFrame};
