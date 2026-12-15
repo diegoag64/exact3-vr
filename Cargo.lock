@@ -1351,6 +1351,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "vr-studio"
+version = "0.1.0"
+dependencies = [
+ "cpal",
+ "exact-game-3d",
+ "exact-game-android",
+ "exact-game-android-surface-ffi",
+ "exact-game-core",
+ "exact-game-data",
+ "exact-game-host",
+ "exact-game-quest-vulkan",
+ "exact-game-xr",
+ "exact-gpu-device",
+ "exact-gpu-vulkan",
+ "exact-vr-interaction",
+ "exact-vr-native",
+]
+
+[[package]]
 name = "vr-workshop"
 version = "0.1.0"
 dependencies = [

@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { quest, consumerId } from "../android/build.mjs";
-import { qualifyConsumer } from "./qualify.mjs";
+import { qualifyConsumer, qualifyDesktop } from "./qualify.mjs";
+import { rates, testHz } from "./rates.mjs";
 import { stagePcVr } from "./pcvr.mjs";
 
 const sdk = resolve(import.meta.dir, "..");
@@ -60,11 +61,18 @@ export function packageQuest(p,bundle,scripted,performanceLog=false) {
     vulkanManifest:bundle,run:false});
 }
 
+// Keep the rate policy in the pinned SDK, including for generated projects.
+export function projectReport({report,timedPairs},options={}) {
+  if (!timedPairs) return log=>report(log,options);
+  const expectedHz=testHz(process.env.EXACT_XR_TEST_HZ);
+  return log=>({...report(log,options),...rates(log,timedPairs,expectedHz)});
+}
+
 export function qualifyProject(p,target,probe,options={}) {
   if (probe.name!==p.probe) throw Error("Probe belongs to another project");
-  const {complete,timeoutMs,report}=p.qualification;
+  const {complete,timeoutMs}=p.qualification;
   return qualifyConsumer({target,probe,complete,timeoutMs:options.timeoutMs ?? timeoutMs,
-    sleepAfter:options.sleepAfter,report:log=>report(log,options)});
+    sleepAfter:options.sleepAfter,report:projectReport(p.qualification,options)});
 }
 
 export function replayProject(p,exe,dir) {
@@ -80,11 +88,13 @@ export function replayProject(p,exe,dir) {
 
 export async function runProject(p,mode,args) {
   const scripted=mode==="quest-check";
-  const unworn=scripted && args.length===1 && args[0]==="--unworn";
-  if (!["sim","check","pcvr","pcvr-build","quest","quest-check"].includes(mode) ||
+  const desktop=mode==="pcvr-check" && p.qualification?.desktop===true;
+  const unworn=(scripted || desktop) && args.length===1 && args[0]==="--unworn";
+  if (!desktop && !["sim","check","pcvr","pcvr-build","quest","quest-check"].includes(mode) ||
       (args.length && !unworn && mode!=="sim")) throw Error("Invalid project arguments");
-  if (unworn && !process.env.EXACT_XR_VALIDATION_LAYER) throw Error("Set EXACT_XR_VALIDATION_LAYER");
+  if (scripted && unworn && !process.env.EXACT_XR_VALIDATION_LAYER) throw Error("Set EXACT_XR_VALIDATION_LAYER");
   const target=resolve(mode==="check" && process.env.CARGO_TARGET_DIR || "target");
+  if ((scripted || desktop) && p.qualification.timedPairs) testHz(process.env.EXACT_XR_TEST_HZ);
   const bundle=bakeProject(p,target);
   if (mode==="quest" || scripted) {
     const probe=await packageQuest(p,bundle,scripted);
@@ -98,6 +108,9 @@ export async function runProject(p,mode,args) {
   else if (mode==="sim") run(exe,"--sim",...args);
   else {
     await stagePcVr(exe);
+    if (desktop && unworn) {
+      qualifyDesktop({target,executable:exe,complete:p.qualification.complete,report:projectReport(p.qualification)});
+    }
     if (mode==="pcvr") run(exe,"--pcvr");
   }
 }
