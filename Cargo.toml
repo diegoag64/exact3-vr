@@ -8,6 +8,8 @@ version = "0.1.0"
 license = "MIT"
 
 [workspace.dependencies]
+exact-game-asset = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
+exact-game-asset-bake = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
 exact-game-host = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
 exact-game-android = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
 exact-game-android-surface-ffi = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }

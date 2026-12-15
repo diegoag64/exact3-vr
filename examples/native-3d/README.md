@@ -82,3 +82,20 @@ $env:EXACT_XR_TEST_HZ = "72"
 try { bun tools/native.mjs quest-check --unworn }
 finally { Remove-Item Env:EXACT_XR_TEST_HZ }
 ```
+
+## Rigid models
+
+The offscreen check renders an original textured glTF tin at 1× and
+4× MSAA. Both eyes must show the red label, holes in the cutout rail,
+the label behind a blue pane and a cast shadow. Inspect the PNG pairs in
+`target/native/materials-*.png`. Run `bun crates/native/fixtures/generate.mjs`
+to regenerate the source model and textures. The example build script
+uses the Exact3 asset baker on the build machine.
+
+Pass the catalogue, records and group names to `Scene::with_assets`.
+The call loads all requested groups up front and enables one 512² sun
+cascade out to six metres. Use `Scene::place` to replace the rigid snapshot
+for both eyes. Missing records fail setup and an unknown model leaves the
+last placement intact. The bundled manifest covers the example's rigid
+materials. Bake representative inputs when introducing new shader variants.
+Request the device's two-sample capability before using 2×.

@@ -1,4 +1,7 @@
 #[cfg(any(windows, target_os = "linux"))]
+#[path = "../fixtures/source.rs"]
+mod source;
+#[cfg(any(windows, target_os = "linux"))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use exact_game_quest_vulkan::gpu::Command;
     use exact_vr_native::{bake_frames, shader_source, Output};
@@ -8,9 +11,50 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let validator = exact_gpu_bake::SpirvValidator::open(
         std::env::var_os("SPIRV_VAL").unwrap_or_else(|| "spirv-val".into()),
     )?;
-    let mut entries = std::collections::BTreeMap::new();
+    let mut variants = std::collections::BTreeMap::new();
+    use exact_game_quest_vulkan::gpu::SampleCount;
+    use exact_vr_native::{bake_variant, Assets};
+    let fixture = source::fixture();
+    let records = fixture
+        .records
+        .iter()
+        .map(|(hash, data)| (*hash, data.as_ref()))
+        .collect::<Vec<_>>();
+    let pack = Assets {
+        catalogue: &fixture.catalogue,
+        records: &records,
+        groups: &["start"],
+    };
+    use exact_game_core::math::{Pose, Vec3};
+    let objects = [exact_vr_native::Rigid::named(
+        "tin.glb",
+        Pose {
+            translation: Vec3::new(1., 0., -3.),
+            ..Pose::IDENTITY
+        },
+    )];
     for output in [Output::Shared, Output::Readback] {
-        for frame in bake_frames(output)? {
+        for frame in bake_frames(output)?
+            .into_iter()
+            .chain(bake_variant(
+                output,
+                Some(pack),
+                SampleCount::One,
+                &objects,
+            )?)
+            .chain(bake_variant(
+                output,
+                Some(pack),
+                SampleCount::Two,
+                &objects,
+            )?)
+            .chain(bake_variant(
+                output,
+                Some(pack),
+                SampleCount::Four,
+                &objects,
+            )?)
+        {
             for cmd in &frame.commands {
                 if let Command::CreateShaderModule(h, span, _) = cmd {
                     let i = span.offset as usize;
@@ -23,19 +67,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .iter()
                         .filter_map(|c| match c {
                             Command::CreateRenderPipeline(_, d) if d.shader == *h => {
-                                Some(d.vertices.as_slice())
+                                Some(d.vertices.clone())
                             }
                             _ => None,
                         })
                         .collect::<Vec<_>>();
-                    let shader = exact_gpu_bake::bake_vulkan(&source, &layouts, &validator)?;
-                    entries.insert(shader.reflection.key, shader);
+                    let all = variants.entry(source.into_owned()).or_insert_with(Vec::new);
+                    for layout in layouts {
+                        if !all.contains(&layout) {
+                            all.push(layout);
+                        }
+                    }
                 }
             }
         }
     }
-    if entries.len() != 3 {
-        return Err("expected one lit shader and two post variants".into());
+    let mut entries = std::collections::BTreeMap::new();
+    for (source, layouts) in variants {
+        let refs = layouts.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        let shader = exact_gpu_bake::bake_vulkan(&source, &refs, &validator)?;
+        entries.insert(shader.reflection.key, shader);
+    }
+    if entries.len() < 4 {
+        return Err("missing native material or post shader variants".into());
     }
     std::fs::write(
         path,

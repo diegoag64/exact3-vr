@@ -4,7 +4,7 @@
 use exact_game_core::{math::Vec2, Camera, Lens};
 use exact_game_quest_vulkan::EyeCamera;
 mod scene;
-pub use scene::{bake_frames, shader_source, Model, Output, Scene};
+pub use scene::{bake_frames, bake_variant, shader_source, Assets, Model, Output, Rigid, Scene};
 
 #[derive(Clone, Copy)]
 pub struct Projection {
