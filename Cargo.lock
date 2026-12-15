@@ -434,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "exact-game-quest-vulkan"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ash",
  "exact-game-core",
@@ -492,7 +492,7 @@ dependencies = [
 
 [[package]]
 name = "exact-game-xr"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "exact-game-core",
  "exact-game-data",
@@ -538,7 +538,7 @@ dependencies = [
 
 [[package]]
 name = "exact-vr-blocks"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "exact-game-core",
  "exact-game-xr",
@@ -547,7 +547,7 @@ dependencies = [
 
 [[package]]
 name = "exact-vr-interaction"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "exact-game-core",
  "exact-game-data",
@@ -556,7 +556,7 @@ dependencies = [
 
 [[package]]
 name = "exact-vr-native"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "exact-game-3d",
  "exact-game-asset",
@@ -1349,7 +1349,7 @@ checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "vr-native-3d"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "exact-game-3d",
  "exact-game-asset",

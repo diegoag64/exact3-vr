@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 candidate (unreleased)
+
+- Resolve SDK tags to commits for project creation and paired upgrades.
+- Share grip, socket selection, ray hits and throw decisions across projects.
+- Add Studio as an optional native starter with desktop replay and scripted OpenXR checks.
+- Map asymmetric eye views to Exact3 cameras, preserve dark sRGB detail and bake rigid model, texture, shadow and MSAA pipelines.
+- Verify the actual stereo attachments and resolve before reporting counter MSAA. Earlier measurements only recorded the request.
+- Reject focus interruptions across skipped frames during the Quest soak. Capture Windows Vulkan caller offsets on validation failures.
 
 - Update the paired Exact3 revision to 31469b32. The compatibility check now
   exercises native stereo and Studio. The local matrix generates and verifies

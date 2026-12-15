@@ -1,6 +1,6 @@
 # Versioning and migration
 
-The 0.1.0 line is experimental. Pin complete Git commits and commit Cargo.lock.
+The SDK is experimental. Pin complete Git commits and commit Cargo.lock.
 A tag identifies a tested source tree. It does not imply compatibility with future Exact3 main.
 The code is consumed directly from Git.
 
@@ -8,12 +8,38 @@ The code is consumed directly from Git.
 | --- | --- | --- | --- |
 | Pre-version snapshots through 52427a0 | db3880bb6 | Workshop-specific launcher | Legacy pins stay reproducible |
 | 0.1.0 release | [c59c4965a](https://github.com/expo/exact3/commit/c59c4965a17357dba379346e64f1151d8fc6768f) | vr.config.mjs and paired upgrade | Windows x64 desktop replay and PCVR build, Android arm64 Quest 3 |
-| Development | [31469b32](https://github.com/expo/exact3/commit/31469b32e8dbed3ae07934bfad9688d4b77e728b) | Workshop and Studio | Check both generated projects and the consumer before tagging |
+| 0.2.0 candidate | [31469b32](https://github.com/expo/exact3/commit/31469b32e8dbed3ae07934bfad9688d4b77e728b) | Workshop and Studio | Check both generated projects and the consumer before tagging |
 | Other revisions | Explicit candidate SHA | Local compatibility run required | Unqualified until checked |
 
 The external renderer uses a two-pass Vulkan path. Direct multiview and
 foveation from the comparison fork are outside this version. Desktop replay
 checks projected images and recorded state. It cannot verify headset comfort.
+
+## Moving to the 0.2.0 candidate
+
+Use a full SDK commit until there is a published tag. In a generated
+project run `bun tools/vr.mjs upgrade SDK_SHA`. Review the changed Git
+dependencies and lockfile together. Rebuild baked shader bundles with that
+checkout and run `bun tools/vr.mjs check`. To roll back, restore the old
+manifests and lockfile together and rebake.
+
+Workshop remains the default. Existing projects keep their own renderer.
+Use `bun tools/vr.mjs new ../my_lane --native` in the SDK for a new Studio
+project. The [native counter](../examples/native-3d) demonstrates a
+separate path for rigid glTF assets. It does not replace the starter.
+
+### Native rendering limits
+
+The [ten-minute room soak](https://github.com/diegoag64/exact3-vr/pull/23)
+checks continuous focus and display timing. Check delivered FPS, stale
+frames and tears separately. A completed run can still miss its budget.
+
+The [prep counter](../examples/native-3d) is a heavier profiling example.
+Use only [measurements](https://github.com/diegoag64/exact3-vr/pull/25)
+with verified scene attachments. Earlier counter builds reported the
+requested sample count even when shared depth forced single sampling.
+Discard those comparisons and refresh local baselines before drawing
+conclusions about MSAA. The room and counter are different workloads.
 
 ## Released tags
 
