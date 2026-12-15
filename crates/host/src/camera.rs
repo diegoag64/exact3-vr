@@ -5,6 +5,9 @@ use exact_game_core::math::Vec3;
 pub struct EyeCamera {
     matrix: [f32; 16],
     pixels: [u32; 2],
+    pose: exact_game_core::math::Pose,
+    slopes: [f32; 4],
+    near: f32,
 }
 impl EyeCamera {
     /// Perspective from signed plane slopes [left, right, down, up] at unit
@@ -52,10 +55,21 @@ impl EyeCamera {
             near,
             -w.dot(p),
         ];
-        matrix
-            .iter()
-            .all(|v| v.is_finite())
-            .then_some(Self { matrix, pixels })
+        matrix.iter().all(|v| v.is_finite()).then_some(Self {
+            matrix,
+            pixels,
+            pose: exact_game_core::math::Pose {
+                rotation: q,
+                ..pose
+            },
+            slopes,
+            near,
+        })
+    }
+
+    /// Predicted pose, signed plane slopes and near distance used for rendering.
+    pub fn frustum_parts(&self) -> (exact_game_core::math::Pose, [f32; 4], f32) {
+        (self.pose, self.slopes, self.near)
     }
 
     pub fn size(&self) -> [u32; 2] {

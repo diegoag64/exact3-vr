@@ -1,0 +1,11 @@
+[package]
+name = "exact-vr-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+exact-game-core.workspace = true
+exact-game-quest-vulkan = { path = "../host" }
+exact-game-render-core.workspace = true
