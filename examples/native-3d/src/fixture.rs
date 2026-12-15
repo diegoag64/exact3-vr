@@ -55,6 +55,24 @@ pub fn display(samples: SampleCount) -> Result<(Scene, Vec<Model>), String> {
 mod tests {
     use super::*;
     #[test]
+    fn check_stereo_attachments_before_submission() {
+        use exact_game_quest_vulkan::EyeCamera;
+        use exact_vr_native::Output;
+        for samples in [SampleCount::One, SampleCount::Two, SampleCount::Four] {
+            for output in [Output::Shared, Output::Readback] {
+                let (mut scene, models) = display(samples).unwrap();
+                let eyes = [-0.032, 0.032].map(|x| {
+                    EyeCamera::frustum(at(x, 0., 0.), [-1., 1., -1., 1.], 0.04, [256, 256]).unwrap()
+                });
+                // Scene checks colour, depth and the resolve in each eye's commands.
+                assert_eq!(scene.verified_samples(), None);
+                scene.frames(eyes, &models, output).unwrap();
+                assert_eq!(scene.verified_samples(), Some(samples));
+            }
+        }
+    }
+
+    #[test]
     fn missing_texture_is_refused() {
         let mut a = assets();
         a.records = &a.records[..a.records.len() - 1];

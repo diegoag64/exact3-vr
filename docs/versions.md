@@ -30,13 +30,16 @@ separate path for rigid glTF assets. It does not replace the starter.
 
 ### Native rendering limits
 
-On Quest 3 the four-solid room maintained at least 90 FPS in a ten-minute
-run. VrApi also reported 164 tears across 599 steady samples. The heavier
-[prep counter](../examples/native-3d) reached a minimum of 65 FPS at both
-1× and 2× MSAA. At 2× its median App time was 13.60 ms across 13 steady
-samples. Both tests used development builds, 1680 × 1760 per eye, 90 Hz
-and validation off. The counter is a profiling example. Check delivered
-FPS and stale frames separately from the display rate before migrating a game.
+The [ten-minute room soak](https://github.com/diegoag64/exact3-vr/pull/23)
+checks continuous focus and display timing. Check delivered FPS, stale
+frames and tears separately. A completed run can still miss its budget.
+
+The [prep counter](../examples/native-3d) is a heavier profiling example.
+Use only [measurements](https://github.com/diegoag64/exact3-vr/pull/25)
+with verified scene attachments. Earlier counter builds reported the
+requested sample count even when shared depth forced single sampling.
+Discard those comparisons and refresh local baselines before drawing
+conclusions about MSAA. The room and counter are different workloads.
 
 ## Released tags
 

@@ -94,7 +94,9 @@ scripted aim pose. It does not test a compositor layer or physical tracking.
 After the [unworn preflight](../../docs/qualification.md), use
 `bun tools/native.mjs quest-counter --unworn` for Vulkan validation and
 `bun tools/native.mjs quest-counter-bench --unworn` for timing without
-validation. Both require the panel transition and default to 2× MSAA. Set
+validation. Both require the panel transition and default to 2× MSAA. The result
+uses the sample count verified on the first pair of scene passes. Older
+logs that recorded only the requested count cannot qualify a run. Set
 `EXACT_COUNTER_MSAA=1` for a matched single-sample control. The report
 separates the requested display rate from the lowest observed application
 FPS. A completed capture with `meetsFpsTarget` false misses the budget. The
@@ -105,7 +107,10 @@ camera. Compare timings only within the same workload. The original
 ## Rigid models
 
 The offscreen check renders an original textured glTF tin at 1× and
-4× MSAA. Both eyes must show the red label, holes in the cutout rail,
+4× MSAA. The first stereo pair must bind the requested sample count for
+scene colour and depth. Multisampled scenes resolve into a single-sample
+texture before tone mapping. The probe checks for partial coverage at
+the top edge of the rail only in the 4× images. Both eyes must show the red label, holes in the cutout rail,
 the label behind a blue pane and a cast shadow. Inspect the PNG pairs in
 `target/native/materials-*.png`. Run `bun crates/native/fixtures/generate.mjs`
 to regenerate the source model and textures. The example build script
