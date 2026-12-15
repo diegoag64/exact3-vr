@@ -1,7 +1,11 @@
+#[cfg(any(windows, test))]
 use exact_game_3d::{AlphaMode, Material, Shape, Solids};
 use exact_game_core::math::{Pose, Vec3};
+#[cfg(any(windows, test))]
 use exact_game_quest_vulkan::gpu::SampleCount;
-use exact_vr_native::{Assets, Model, Rigid, Scene};
+use exact_vr_native::Assets;
+#[cfg(any(windows, test))]
+use exact_vr_native::{Model, Rigid, Scene};
 
 pub fn assets() -> Assets<'static> {
     Assets {
@@ -16,6 +20,7 @@ pub fn at(x: f32, y: f32, z: f32) -> Pose {
         ..Pose::IDENTITY
     }
 }
+#[cfg(any(windows, test))]
 pub fn display(samples: SampleCount) -> Result<(Scene, Vec<Model>), String> {
     let mut solids = Solids::new();
     let mut models = vec![];
@@ -60,7 +65,9 @@ mod tests {
                     EyeCamera::frustum(at(x, 0., 0.), [-1., 1., -1., 1.], 0.04, [256, 256]).unwrap()
                 });
                 // Scene checks colour, depth and the resolve in each eye's commands.
+                assert_eq!(scene.verified_samples(), None);
                 scene.frames(eyes, &models, output).unwrap();
+                assert_eq!(scene.verified_samples(), Some(samples));
             }
         }
     }

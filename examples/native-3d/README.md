@@ -83,6 +83,27 @@ try { bun tools/native.mjs quest-check --unworn }
 finally { Remove-Item Env:EXACT_XR_TEST_HZ }
 ```
 
+## Prep counter
+
+`bun tools/native.mjs` also captures both eyes before and after a scripted
+press at 4× MSAA. A held press crossing onto the sign must leave it on PREP.
+Releasing and pressing on the sign changes it to DONE. The test checks
+the colour transition in each readback. This uses in-scene geometry and a
+scripted aim pose. It does not test a compositor layer or physical tracking.
+
+After the [unworn preflight](../../docs/qualification.md), use
+`bun tools/native.mjs quest-counter --unworn` for Vulkan validation and
+`bun tools/native.mjs quest-counter-bench --unworn` for timing without
+validation. Both require the panel transition and default to 2× MSAA. The result
+uses the sample count verified on the first pair of scene passes. Older
+logs that recorded only the requested count cannot qualify a run. Set
+`EXACT_COUNTER_MSAA=1` for a matched single-sample control. The report
+separates the requested display rate from the lowest observed application
+FPS. A completed capture with `meetsFpsTarget` false misses the budget. The
+counter uses seven rigid models, tiled geometry, shadows and a moving
+camera. Compare timings only within the same workload. The original
+`quest-bench` and ten-minute `quest-soak` keep the four-solid room.
+
 ## Rigid models
 
 The offscreen check renders an original textured glTF tin at 1× and

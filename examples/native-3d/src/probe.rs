@@ -209,24 +209,49 @@ fn verify_materials(tag: &str, i: usize, width: u32, height: u32, bytes: &[u8]) 
 fn materials(bytes: &[u8], out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     use exact_game_quest_vulkan::gpu::SampleCount;
     for (tag, samples) in [("single", SampleCount::One), ("four", SampleCount::Four)] {
-        let (mut scene, models) = crate::fixture::display(samples)?;
-        let eyes = [-0.032, 0.032].map(|x| {
-            EyeCamera::frustum(
-                crate::fixture::at(x, 0., 0.),
-                [-0.68, 0.68, -0.425, 0.425],
-                0.04,
-                [800, 500],
-            )
-            .unwrap()
-        });
-        let mut gpu = VulkanDevice::with_validation(Capabilities::BASE_INSTANCE)?;
-        gpu.register_manifest(bytes)?;
+        let (scene, models) = crate::fixture::display(samples)?;
+        capture(bytes, out, scene, &[(tag, &models)])?;
+    }
+    let (scene, models) = crate::counter::build(SampleCount::Four)?;
+    let mut ticket = crate::counter::Ticket::default();
+    for n in 0..90 {
+        ticket.script(n);
+    }
+    let before = usize::from(ticket.ready);
+    ticket.script(90);
+    let after = usize::from(ticket.ready);
+    assert_eq!([before, after], [0, 1]);
+    capture(
+        bytes,
+        out,
+        scene,
+        &[("prep", &models[before]), ("done", &models[after])],
+    )
+}
+fn capture(
+    bytes: &[u8],
+    out: &Path,
+    mut scene: exact_vr_native::Scene,
+    stages: &[(&str, &[exact_vr_native::Model])],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let eyes = [-0.032, 0.032].map(|x| {
+        EyeCamera::frustum(
+            crate::fixture::at(x, 0., 0.),
+            [-0.68, 0.68, -0.425, 0.425],
+            0.04,
+            [800, 500],
+        )
+        .unwrap()
+    });
+    let mut gpu = VulkanDevice::with_validation(Capabilities::BASE_INSTANCE)?;
+    gpu.register_manifest(bytes)?;
+    for (stage, &(tag, models)) in stages.iter().enumerate() {
         for (i, f) in scene
-            .frames(eyes, &models, Output::Readback)?
+            .frames(eyes, models, Output::Readback)?
             .into_iter()
             .enumerate()
         {
-            gpu.submit(SubmissionId(i as u64 + 1), &f);
+            gpu.submit(SubmissionId((stage * 2 + i) as u64 + 1), &f);
             gpu.drain_images()?;
             let mut found = false;
             for r in gpu.poll() {
@@ -237,7 +262,21 @@ fn materials(bytes: &[u8], out: &Path) -> Result<(), Box<dyn std::error::Error>>
                         bytes,
                         ..
                     } => {
-                        verify_materials(tag, i, width, height, &bytes);
+                        if matches!(tag, "single" | "four") {
+                            verify_materials(tag, i, width, height, &bytes);
+                        } else {
+                            let green = bytes
+                                .as_chunks::<4>()
+                                .0
+                                .iter()
+                                .filter(|p| p[1] > 150 && p[0] < 120 && p[1] > p[2])
+                                .count();
+                            assert_eq!(
+                                green > 3000,
+                                tag == "done",
+                                "ticket colour {tag} eye {i} green={green}"
+                            );
+                        }
                         let mut enc = png::Encoder::new(
                             std::fs::File::create(out.join(format!("materials-{tag}-{i}.png")))?,
                             width,
@@ -261,10 +300,10 @@ fn materials(bytes: &[u8], out: &Path) -> Result<(), Box<dyn std::error::Error>>
             }
             assert!(found);
         }
-        let messages = gpu.close_with_validation_messages()?;
-        if !messages.is_empty() {
-            return Err(format!("materials validation {messages:?}").into());
-        }
+    }
+    let messages = gpu.close_with_validation_messages()?;
+    if !messages.is_empty() {
+        return Err(format!("materials validation {messages:?}").into());
     }
     Ok(())
 }

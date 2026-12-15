@@ -11,24 +11,29 @@ process.chdir(resolve(import.meta.dir,".."));
 const [mode="offscreen", flag, ...extra]=process.argv.slice(2);
 const live=flag==="--unworn";
 const soak=mode==="quest-soak";
-const bench=mode==="quest-bench" || soak;
+const counter=mode==="quest-counter" || mode==="quest-counter-bench";
+const samples=counter?(process.env.EXACT_COUNTER_MSAA??"2"):"1";
+if (!["1","2"].includes(samples)) throw Error("EXACT_COUNTER_MSAA must be 1 or 2");
+if (counter) process.env.EXACT_NATIVE_COUNTER=samples;
+else delete process.env.EXACT_NATIVE_COUNTER;
+const bench=mode==="quest-bench" || mode==="quest-counter-bench" || soak;
 if (soak) process.env.EXACT_NATIVE_SOAK="1";
 else delete process.env.EXACT_NATIVE_SOAK;
-if (!["quest-check","quest-bench","quest-soak","pcvr-check","offscreen"].includes(mode) ||
+if (!["quest-check","quest-bench","quest-soak","quest-counter","quest-counter-bench","pcvr-check","offscreen"].includes(mode) ||
     (flag && !live) || extra.length || (mode==="offscreen" && live))
-  throw Error("Use offscreen, quest-check, quest-bench, quest-soak or pcvr-check. Only use --unworn for unattended live checks.");
+  throw Error("Use offscreen, quest-check, quest-bench, quest-soak, quest-counter, quest-counter-bench or pcvr-check. Only use --unworn for unattended live checks.");
 const expectedHz=testHz(process.env.EXACT_XR_TEST_HZ,bench?90:null);
 if (bench) {
   process.env.EXACT_XR_TEST_HZ=String(expectedHz);
   delete process.env.EXACT_XR_VALIDATION_LAYER;
 }
-if (mode==="quest-check" && !process.env.EXACT_XR_VALIDATION_LAYER)
+if ((mode==="quest-check" || mode==="quest-counter") && !process.env.EXACT_XR_VALIDATION_LAYER)
   throw Error("Set EXACT_XR_VALIDATION_LAYER to the Android arm64 validation library");
 const target=resolve("target");
 const bundle=bakeBundle(native,target);
 if (mode.startsWith("quest-")) {
   const probe=await packageQuest(native,bundle,true,bench);
-  if (live) console.log(qualifyProject(native,target,probe,{bench,expectedHz,soak,timeoutMs:soak?720000:70000}));
+  if (live) console.log(qualifyProject(native,target,probe,{bench,expectedHz,soak,counter,samples,timeoutMs:soak?720000:70000}));
 } else {
   const executable=buildDesktop(native,target);
   if (mode==="offscreen")

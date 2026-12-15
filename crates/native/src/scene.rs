@@ -307,7 +307,6 @@ impl Scene {
         if base + 1 >= exact_game_render_core::HANDLE_BASE {
             return Err("host texture ids exhausted".into());
         }
-        self.targets = Some((sizes, base, output));
         self.sim.edit(|w| {
             let mut display = w.resource_mut::<Display>();
             display.eyes = fits.map(Into::into);
@@ -407,7 +406,14 @@ impl Scene {
         if old.is_none() && self.assets.is_some() {
             verify_samples(&frames, self.samples)?;
         }
+        self.targets = Some((sizes, base, output));
         Ok(frames)
+    }
+
+    /// Sample count confirmed against both asset scene passes on the first
+    /// pair. Plain scenes and scenes without a verified pair return None.
+    pub fn verified_samples(&self) -> Option<SampleCount> {
+        (self.assets.is_some() && self.targets.is_some()).then_some(self.samples)
     }
 }
 
