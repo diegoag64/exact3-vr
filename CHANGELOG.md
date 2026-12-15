@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 · experimental release candidate
+## 0.1.0 · experimental release
 
 - Launch OpenXR games on Quest 3 and Windows x64 with the external host and stock Exact3.
 - Generate a standalone project, configure its own shaders and checks, and compare recorded input with a Windows Vulkan replay.

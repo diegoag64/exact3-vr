@@ -1,3 +1,4 @@
+import { sdkRevision } from "./revisions.mjs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { launch, handoff, unworn } from "./vr.mjs";
@@ -11,8 +12,8 @@ export async function projectCli(root) {
   const [mode,...args]=process.argv.slice(2);
   process.chdir(root);
   if (mode==="upgrade") {
-    if (args.length!==1) throw Error("Expected one exact3-vr commit");
-    return upgrade(args[0],manifests,["Cargo.toml"]);
+    if (args.length!==1) throw Error("Expected one exact3-vr commit or version tag");
+    return upgrade(sdkRevision(args[0]),manifests,["Cargo.toml"]);
   }
   const entry=mode=>({steps:[[import.meta.path,mode]]});
   launch({root,manifests:[...manifests,resolve(import.meta.dir,"../Cargo.toml")],commands:{
@@ -21,7 +22,7 @@ export async function projectCli(root) {
     "quest-check":{...entry("quest-check"),usage:"[--unworn]",accept:unworn},
     ...project.commands,
     handoff:handoff(join(import.meta.dir,"quest-handoff.mjs")),
-    upgrade:{usage:"SDK_SHA"},
+    upgrade:{usage:"SDK_SHA_OR_TAG"},
   }});
 }
 if (import.meta.main) {

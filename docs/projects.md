@@ -29,6 +29,6 @@ Run `bun tools/vr.mjs check` on Windows, then `bun tools/vr.mjs quest-check`
 to build an isolated APK. Only use `--unworn` following [qualification](qualification.md).
 The SDK handles installation, time limits, removal and headset restoration.
 
-Run `bun tools/vr.mjs upgrade SDK_SHA` with a published 40-character SDK commit.
+Run `bun tools/vr.mjs upgrade SDK_SHA_OR_TAG` with a full SDK commit or a published tag such as v0.1.0.
 The launcher reads the matching stock engine revision from the new SDK.
 Review the Cargo changes and run your project checks before committing.

@@ -12,7 +12,7 @@ For an interactive game start with [Workshop](examples/workshop). Grab a
 block, carry it, and point at a physical reset sign. The starter includes
 audio, haptic requests and checked simulator replay.
 
-The [0.1.0 compatibility matrix and migration guide](docs/versions.md) describe the [experimental release candidate](CHANGELOG.md).
+The [0.1.0 compatibility matrix and migration guide](docs/versions.md) describe the [experimental release](CHANGELOG.md).
 
 ## Local commands
 
