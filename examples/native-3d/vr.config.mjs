@@ -6,8 +6,8 @@ export default {
   qualification:{complete:"Native closed",report},
 };
 
-export function report(log,{bench=false,expectedHz=bench?90:null}={}) {
-  const result=log.match(/NATIVE_OK focused=1080 build_p50_us=(\d+) build_p95_us=(\d+)/);
+export function report(log,{bench=false,soak=false,expectedHz=bench?90:null}={}) {
+  const result=log.match(/NATIVE_OK focused=(\d+) build_p50_us=(\d+) build_p95_us=(\d+)/);
   const steady=log.match(/NATIVE_STEADY .*/);
   if (!result || !steady || !log.includes("Native closed") ||
       !log.includes("Vulkan stereo projection submitted") ||
@@ -15,12 +15,20 @@ export function report(log,{bench=false,expectedHz=bench?90:null}={}) {
       log.includes("Vulkan live validation complete")===bench ||
       log.includes("Vulkan live validation enabled")===bench)
     throw Error("Incomplete native stereo check or unexpected validation mode");
-  const summary={...rates(log,1080,expectedHz),geometry:steady[0],focused:1080,buildMedianUs:+result[1],buildP95Us:+result[2]};
+  const focused=+result[1];
+  const steadyMs=Number(log.match(/NATIVE_SOAK steady_ms=(\d+)/)?.[1]??0);
+  if (soak ? !bench || steadyMs<600000 || focused<=180 : focused!==1080 || steadyMs)
+    throw Error("Unexpected native workload length");
+  const summary={...rates(log,focused,expectedHz),geometry:steady[0],focused,steadyMs,buildMedianUs:+result[2],buildP95Us:+result[3]};
+  // The runtime also records transitions that happen between submissions.
+  // Ignore startup and the normal exit after the final timed frame.
+  if (soak && /\bsession (?:VISIBLE|SYNCHRONIZED|STOPPING|IDLE)\b/.test(log.slice(steady.index,log.indexOf("NATIVE_SOAK"))))
+    throw Error("Interrupted native soak");
   if (!bench) return {...summary,validation:"passed"};
   // qualifyConsumer captures only this APK's pid. Skip the first partial row.
   const rows=log.slice(steady.index,result.index).split("\n")
     .filter(row=>/VrApi\s*:.*App=/.test(row)).slice(1);
-  if (rows.length<Math.max(3,Math.floor(630/expectedHz))) throw Error("Insufficient steady VrApi measurements");
+  if (rows.length<(soak?540:Math.max(3,Math.floor(630/expectedHz)))) throw Error("Insufficient steady VrApi measurements");
   const metric=re=>rows.map(row=>{
     const value=Number(row.match(re)?.[1]);
     if (!Number.isFinite(value)) throw Error("Missing native benchmark field "+re);
