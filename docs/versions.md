@@ -8,6 +8,7 @@ The code is consumed directly from Git.
 | --- | --- | --- | --- |
 | Pre-version snapshots through 52427a0 | db3880bb6 | Workshop-specific launcher | Legacy pins stay reproducible |
 | 0.1.0 release | [c59c4965a](https://github.com/expo/exact3/commit/c59c4965a17357dba379346e64f1151d8fc6768f) | vr.config.mjs and paired upgrade | Windows x64 desktop replay and PCVR build, Android arm64 Quest 3 |
+| Development | [31469b32](https://github.com/expo/exact3/commit/31469b32e8dbed3ae07934bfad9688d4b77e728b) | Workshop and Studio | Check both generated projects and the consumer before tagging |
 | Other revisions | Explicit candidate SHA | Local compatibility run required | Unqualified until checked |
 
 The external renderer uses a two-pass Vulkan path. Direct multiview and
@@ -54,11 +55,11 @@ changelog, run the SDK check and publish the candidate branch. Upgrade the
 consumer to that SDK commit and commit its pins.
 
 From clean checkouts, run `bun tools/vr.mjs matrix ../my_game` with a trusted
-consumer. It runs the SDK checks, generates a separate starter and tests both
-projects. Windows also runs both launchers' local checks. A consumer pinned to
+consumer. It runs the SDK checks, generates Workshop and Studio separately and tests both
+alongside the consumer. Windows also runs all three launchers' local checks. A consumer pinned to
 the same Git tree as a merge commit is accepted. A different tree fails
 before the suite starts. The local target/matrix-*/passed.json receipt records
-both revisions, the engine and whether desktop replay ran. Keep the consumer's
+each project revision, the engine and whether desktop replay ran. Keep the consumer's
 check command hardware-free. Use [device qualification](qualification.md)
 separately for the release candidate.
 

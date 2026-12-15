@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Update the paired Exact3 revision to 31469b32. The compatibility check now
+  exercises native stereo and Studio. The local matrix generates and verifies
+  both Workshop and Studio in addition to the supplied game.
+
 ## 0.1.0 · experimental release
 
 - Launch OpenXR games on Quest 3 and Windows x64 with the external host and stock Exact3.
