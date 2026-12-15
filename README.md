@@ -12,6 +12,8 @@ For an interactive game start with [Workshop](examples/workshop). Grab a
 block, carry it, and point at a physical reset sign. The starter includes
 audio, haptic requests and checked simulator replay.
 
+The [0.1.0 compatibility matrix and migration guide](docs/versions.md) describe the [experimental release candidate](CHANGELOG.md).
+
 ## Local commands
 
 Use Rust via rustup, Bun and SPIRV-Tools v2025.1. Start in this checkout.
@@ -84,6 +86,8 @@ If resolution or locked verification fails, the command restores the original
 manifests and locks. It never commits, tags or publishes.
 
 ## Start a game
+
+See [project configuration](docs/projects.md) for custom apps, shaders, replay, qualification and upgrade commands.
 
 [Hello VR](examples/hello-vr) is a separate Cargo workspace with its own lockfile. The default build uses Exact3 core. On Windows, `bun tools/hello.mjs` builds its optional VR path and stages a checksum-verified loader. With an active OpenXR runtime and the headset on, add `--run` for 180 stereo pairs showing L and R. The marker test needs no shader toolchain.
 
