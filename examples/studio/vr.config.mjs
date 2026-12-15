@@ -4,7 +4,7 @@ export default {
   shader:{fromSdk:true,package:"exact-vr-native",example:"bake_native",bundle:"studio.vk"},
   scenarios:[{name:"scene",script:"examples/studio/play.xr"}],
   qualification:{
-    desktop:true,
+    desktop:true, timedPairs:270,
     complete:"Studio closed",
     report(log) {
       if (!log.includes("STUDIO_OK pairs=270 actions=3 audio=nonzero") ||

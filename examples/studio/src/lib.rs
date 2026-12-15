@@ -25,8 +25,13 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 #[cfg(any(windows, target_os = "android"))]
 fn run(mut headset: Headset, bytes: &[u8], scripted: bool) -> Result<()> {
     let mut lane = scene::Lane::new()?;
-    #[cfg(target_os = "android")]
-    headset.prefer_refresh_rate(90.)?;
+    let mut refresh = if scripted {
+        Some(host::TestRefresh::configure(&mut headset)?)
+    } else {
+        #[cfg(target_os = "android")]
+        headset.prefer_refresh_rate(90.)?;
+        None
+    };
     headset.register_manifest(bytes)?;
     let bell = Arc::new(audio::Bell::default());
     #[cfg(windows)]
@@ -48,6 +53,9 @@ fn run(mut headset: Headset, bytes: &[u8], scripted: bool) -> Result<()> {
             output.borrow_mut().poll();
             if scripted && n == 270 {
                 return Ok(None);
+            }
+            if let Some(test) = refresh.as_mut() {
+                test.observe(&pair);
             }
             let start = scripted.then(std::time::Instant::now);
             if epoch != Some(pair.focus_epoch) {

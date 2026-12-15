@@ -200,7 +200,15 @@ impl Session {
     }
     pub fn update(&mut self, input: XrInput, time: i64) -> Result<Option<XrHand>, String> {
         let count = self.board().count;
-        if self.interrupted {
+        // Several headset samples can land in one fixed tick. XrFrame
+        // keeps button edges but only the final tracking state. Queue the
+        // interruption alongside the sample so recovery cannot turn a
+        // lost grip into a release before the next step.
+        let lost = self.board().owner.is_some_and(|owner| {
+            let hand = input.hand(owner);
+            !input.head_tracked || !hand.active || !hand.tracked
+        });
+        if self.interrupted || lost {
             self.sim
                 .send(INTERRUPT, true)
                 .map_err(|e| format!("{e:?}"))?;
@@ -263,6 +271,37 @@ mod tests {
         }
         assert_eq!(s.board().count, 3);
         assert_eq!(s.sim.hash(), 0x66ebc237294c3d23);
+    }
+    #[test]
+    fn tracking_loss_between_ticks_cancels_the_throw() {
+        for lost_head in [false, true] {
+            let mut s = Session::new().unwrap();
+            let frame = |n: i64| n * 1_000_000_000_i64 / 120;
+            let mut held = sample(30);
+            s.update(sample(0), frame(0)).unwrap();
+            s.update(sample(1), frame(1)).unwrap();
+            assert_eq!(s.update(held, frame(2)).unwrap(), Some(XrHand::Right));
+            held.hands[1].grip.position.y += 0.04;
+            s.update(held, frame(3)).unwrap();
+            let mut lost = held;
+            if lost_head {
+                lost.head_tracked = false;
+            } else {
+                lost.hands[1] = Default::default();
+            }
+            let tick = s.sim.world().tick();
+            assert_eq!(s.update(lost, frame(4)).unwrap(), None);
+            assert_eq!(s.sim.world().tick(), tick);
+            held.hands[1].buttons = 0;
+            held.hands[1].squeeze = 0.;
+            assert_eq!(s.update(held, frame(5)).unwrap(), None);
+            let board = s.board();
+            assert_eq!(board.owner, None);
+            assert_eq!(board.velocity, Vec3::ZERO);
+            assert_eq!(board.object.position, board.anchor.point(HOME));
+            assert_eq!(board.count, 1);
+            assert_eq!(s.scene(), "ready");
+        }
     }
     #[test]
     fn interrupted_throws_never_launch() {

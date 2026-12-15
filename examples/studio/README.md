@@ -27,6 +27,14 @@ nonzero audio samples, and reports p95 CPU update and frame construction
 time after 30 warmup pairs. That timing excludes submission and GPU work.
 Physical vibration, audibility and visual comfort still require a person.
 
+Compatibility checks use the active runtime rate. The report lists display
+rates when available and counts focused pairs by predicted cadence. Set
+`EXACT_XR_TEST_HZ` to a whole number for a targeted check. It requests that
+rate and fails on a mismatch, using predicted cadence if the runtime cannot
+report its display refresh. The script clock stays fixed for reproducibility.
+Normal play ignores the test variable and keeps its best-effort 90 Hz
+preference on Quest.
+
 ## Change the game
 
 - Edit `src/game.rs` for the fixed 120 Hz simulation, grip offset, capped
