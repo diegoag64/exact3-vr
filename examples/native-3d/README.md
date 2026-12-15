@@ -26,8 +26,11 @@ The scene has a presentation-only world for Exact3 views and lit solids.
 The caller owns the game simulation and supplies both eyes and model poses.
 This first adapter supports opaque cuboids, a sun and the built-in lit post
 pass. The fullscreen shader uses vertex_index so we omit its unused vertex
-attribute. For OpenXR we leave the UNORM intermediate linear because the
-presentation draw writes an sRGB attachment. The offline baker rejects an
+attribute. For OpenXR the post shader writes linear values into an sRGB
+attachment. Hardware encodes on store and decodes on sampling for the
+final presentation draw. The probe reads both shared eye textures and
+compares a 128-step dark ramp against desktop output. It requires at least
+32 distinct red values per eye and agreement within two codes per step. The offline baker rejects an
 unexpected colour conversion in the pinned shader.
 
 The reference timing covers 60 pairs after five warmups, including the drain

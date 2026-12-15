@@ -9,6 +9,15 @@ use exact_vr_native::{Output, Projection};
 use std::path::Path;
 pub fn run(bytes: &[u8], out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(out)?;
+    let desktop = dark_ramp(bytes, out, Output::Desktop)?;
+    let shared = dark_ramp(bytes, out, Output::Shared)?;
+    assert!(
+        desktop
+            .iter()
+            .zip(&shared)
+            .all(|(a, b)| a.abs_diff(*b) <= 2),
+        "shared and desktop dark ramps differ"
+    );
     let (mut scene, models) = room()?;
     let mut gpu = VulkanDevice::with_validation(Capabilities::BASE_INSTANCE)?;
     gpu.register_manifest(bytes)?;
@@ -135,4 +144,108 @@ fn centroid(bytes: &[u8], width: u32) -> [f32; 2] {
     }
     assert!(count > 1000, "missing marker");
     sum.map(|v| (v / count as f64) as f32)
+}
+
+// Read the same intermediate the OpenXR presentation draw samples. The
+// desktop Readback post variant alone cannot detect linear UNORM banding.
+fn dark_ramp(
+    bundle: &[u8],
+    out: &Path,
+    output: Output,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    use exact_game_3d::{Material, Shape, Solids};
+    use exact_game_quest_vulkan::gpu::{Command, PresentTarget};
+    use exact_vr_native::{Model, Scene};
+    let mut solids = Solids::new();
+    const N: usize = 128;
+    let shape = solids.shape(Shape::cuboid(Vec3::new(1. / N as f32, 0.3, 0.01)));
+    let models = (0..N)
+        .map(|i| {
+            let x = (i as f32 + 0.5) * 2. / N as f32 - 1.;
+            let level = i as f32 / (N - 1) as f32 * 0.055;
+            Model::new(
+                Pose {
+                    translation: Vec3::new(x, 0., -1.01),
+                    ..Pose::IDENTITY
+                },
+                shape,
+                solids.material(Material::new([level; 3]).roughness(1.)),
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut scene = Scene::new(solids)?;
+    let eye = EyeCamera::frustum(Pose::IDENTITY, [-1., 1., -0.25, 0.25], 0.04, [512, 128]).unwrap();
+    let mut gpu = VulkanDevice::with_validation(Capabilities::BASE_INSTANCE)?;
+    gpu.register_manifest(bundle)?;
+    let mut codes = Vec::new();
+    for (index, mut frame) in scene
+        .frames([eye; 2], &models, output)?
+        .into_iter()
+        .enumerate()
+    {
+        let texture = frame
+            .commands
+            .iter()
+            .find_map(|cmd| match cmd {
+                Command::Present {
+                    target: PresentTarget::SharedTexture(t),
+                } => Some(*t),
+                _ => None,
+            })
+            .ok_or("missing ramp presentation")?;
+        frame
+            .commands
+            .push(Command::ReadTexture { texture, into: 1 });
+        gpu.submit(SubmissionId(index as u64 + 1), &frame);
+        gpu.drain_images()?;
+        for reply in gpu.poll() {
+            match reply.body {
+                ReplyBody::Readback {
+                    width,
+                    height,
+                    bytes,
+                    ..
+                } => {
+                    assert_eq!((width, height), (512, 128));
+                    let line = (0..N)
+                        .map(|i| bytes[(64 * 512 + 4 * i + 2) * 4])
+                        .collect::<Vec<_>>();
+                    let levels = line
+                        .iter()
+                        .copied()
+                        .collect::<std::collections::BTreeSet<_>>();
+                    let label = if output == Output::Shared {
+                        "shared"
+                    } else {
+                        "desktop"
+                    };
+                    println!(
+                        "{label} eye {index} dark ramp {} levels {:?}..{:?}",
+                        levels.len(),
+                        levels.first(),
+                        levels.last()
+                    );
+                    let mut enc = png::Encoder::new(
+                        std::fs::File::create(out.join(format!("ramp-{label}-{index}.png")))?,
+                        width,
+                        height,
+                    );
+                    enc.set_color(png::ColorType::Rgba);
+                    enc.set_depth(png::BitDepth::Eight);
+                    enc.write_header()?.write_image_data(&bytes)?;
+                    assert!(levels.len() >= 32, "lost dark ramp precision");
+                    codes.extend(line);
+                }
+                ReplyBody::Fault { reason, .. } => return Err(reason.into()),
+                ReplyBody::Refused(r) => return Err(format!("ramp refused {r:?}").into()),
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(codes.len(), 2 * N);
+    let messages = gpu.close_with_validation_messages()?;
+    if !messages.is_empty() {
+        return Err(format!("ramp validation {messages:?}").into());
+    }
+    Ok(codes)
 }
