@@ -31,5 +31,7 @@ run(process.execPath,"tools/check.mjs");
 if (process.platform === "win32") {
   run(process.execPath,"tools/tracking.mjs","--offscreen");
   run(process.execPath,"tools/workshop.mjs","check");
+  run(process.execPath,"tools/native.mjs");
+  run(process.execPath,"tools/studio.mjs","check");
 }
 console.log("Local compatibility checks passed on", revision);

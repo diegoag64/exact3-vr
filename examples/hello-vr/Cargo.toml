@@ -11,8 +11,8 @@ publish = false
 vr = ["dep:host", "dep:exact-gpu-vulkan"]
 
 [dependencies]
-exact-game-core = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
+exact-game-core = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
 
 [target.'cfg(windows)'.dependencies]
 host = { package = "exact-game-quest-vulkan", path = "../../crates/host", optional = true }
-exact-gpu-vulkan = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f", optional = true, features = ["borrowed-presentation"] }
+exact-gpu-vulkan = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b", optional = true, features = ["borrowed-presentation"] }

@@ -14,7 +14,7 @@ function output(cwd,cmd,...args) {
 }
 function run(cwd,...args) {
   const env={...process.env};
-  if (cwd===sample) env.CARGO_TARGET_DIR=join(sdk,"target","starter-build");
+  if (cwd===sample || cwd===studio) env.CARGO_TARGET_DIR=join(sdk,"target","starter-build");
   execFileSync(args[0],args.slice(1),{cwd,env,windowsHide:true,stdio:"inherit"});
 }
 function checkTree(cwd) {
@@ -41,16 +41,19 @@ const gameSdk=verify(game);
 mkdirSync(join(sdk,"target"),{recursive:true});
 const dir=mkdtempSync(join(sdk,"target/matrix-"));
 const sample=join(dir,"starter");
+const studio=join(dir,"studio");
 console.log("Qualification output",dir);
 run(sdk,process.execPath,"tools/vr.mjs","check");
 run(sdk,process.execPath,"tools/new.mjs",sample);
 const sampleSdk=verify(sample);
-for (const cwd of [sample,game]) {
+run(sdk,process.execPath,"tools/new.mjs",studio,"--native");
+const studioSdk=verify(studio);
+for (const cwd of [sample,studio,game]) {
   run(cwd,"cargo","test","--locked","-j4");
   if (process.platform==="win32") run(cwd,process.execPath,"tools/vr.mjs","check");
 }
 if (checkTree(sdk)!==revision || checkTree(game)!==gameRevision) throw Error("Checkout changed during qualification");
-const result={sdk:revision,engine,game:gameRevision,gameSdk,sampleSdk,platform:process.platform,
+const result={sdk:revision,engine,game:gameRevision,gameSdk,sampleSdk,studioSdk,platform:process.platform,
   desktopReplay:process.platform==="win32",hardware:false};
 writeFileSync(join(dir,"passed.json"),JSON.stringify(result,null,2)+"\n",{flag:"wx"});
 console.log("Local SDK, starter and game passed",result);
