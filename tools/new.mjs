@@ -1,3 +1,4 @@
+import { publishedRevision } from "./revisions.mjs";
 // Start a separate project at a published, immutable SDK revision.
 import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -9,16 +10,13 @@ if (!folder || extra.length) throw Error("Provide a new project directory");
 const target=resolve(folder);
 const { name } = workshopApp(target);
 const root=resolve(import.meta.dir,"..");
-const git=(...args)=>execFileSync("git",args,{cwd:root,windowsHide:true,encoding:"utf8"}).trim();
-const revision=git("rev-parse","HEAD");
-if (!git("branch","-r","--contains",revision,"--list","origin/*"))
-  throw Error("Create a project from a published revision of exact3-vr");
+const revision=publishedRevision(root);
 const engine=pins([join(root,"Cargo.toml")])["expo/exact3"];
 const starter=join(root,"examples/workshop");
 const manifest=readFileSync(join(starter,"Cargo.toml"),"utf8")
   .replace('name = "vr-workshop"','name = "vr-'+name+'"')
   .replace(/^([\w-]+)(?:\.workspace = true| = \{ path = .+)\r?$/gm,(_,pkg)=>{
-    const external=["exact-game-xr","exact-vr-blocks","exact-game-quest-vulkan"].includes(pkg);
+    const external=["exact-game-xr","exact-vr-blocks","exact-vr-interaction","exact-game-quest-vulkan"].includes(pkg);
     const repository=external?"diegoag64/exact3-vr":"expo/exact3";
     const features=pkg==="exact-game-quest-vulkan"?', features = ["simulator"]':"";
     return pkg+' = { git = "https://github.com/'+repository+'.git", rev = "'+(external?revision:engine)+'"'+features+' }';

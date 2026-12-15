@@ -7,12 +7,24 @@ The code is consumed directly from Git.
 | SDK line | Stock Exact3 | Project tooling | Coverage |
 | --- | --- | --- | --- |
 | Pre-version snapshots through 52427a0 | db3880bb6 | Workshop-specific launcher | Legacy pins stay reproducible |
-| 0.1.0 candidate | [c59c4965a](https://github.com/expo/exact3/commit/c59c4965a17357dba379346e64f1151d8fc6768f) | vr.config.mjs and paired upgrade | Windows x64 desktop replay and PCVR build, Android arm64 Quest 3 |
+| 0.1.0 release | [c59c4965a](https://github.com/expo/exact3/commit/c59c4965a17357dba379346e64f1151d8fc6768f) | vr.config.mjs and paired upgrade | Windows x64 desktop replay and PCVR build, Android arm64 Quest 3 |
 | Other revisions | Explicit candidate SHA | Local compatibility run required | Unqualified until checked |
 
 The external renderer uses a two-pass Vulkan path. Direct multiview and
 foveation from the comparison fork are outside this version. Desktop replay
 checks projected images and recorded state. It cannot verify headset comfort.
+
+## Released tags
+
+[v0.1.0](https://github.com/diegoag64/exact3-vr/releases/tag/v0.1.0) predates tag-aware tooling.
+For that checkout use a full clone with origin/main available. For projects
+pinned to it, upgrade once by full commit to the newer tooling. Thereafter
+`upgrade vX.Y.Z` resolves the published tag to an immutable commit.
+The SDK checkout's own upgrade command still takes a stock Exact3 SHA.
+
+Projects that use `exact-vr-interaction`, including new Workshop starters,
+need a revision that contains the crate. The `v0.1.0` release predates it.
+See the [project upgrade instructions](projects.md) for choosing a compatible revision.
 
 ## Upgrade a project
 
@@ -29,7 +41,7 @@ checks projected images and recorded state. It cannot verify headset comfort.
    bun -e "import {upgrade} from '../exact3-vr/tools/upgrade.mjs'; upgrade('SDK_SHA',['Cargo.toml'],['Cargo.toml'])"
    ```
 
-3. For subsequent upgrades use `bun tools/vr.mjs upgrade SDK_SHA`.
+3. For subsequent upgrades use `bun tools/vr.mjs upgrade SDK_SHA_OR_TAG`.
    Review the diff and run `bun tools/vr.mjs check`. Keep the project
    configuration and launcher in version control. Restore the previous
    manifests and lock together if a later runtime check fails.
@@ -51,5 +63,4 @@ check command hardware-free. Use [device qualification](qualification.md)
 separately for the release candidate.
 
 After review and merge, verify the merged tree against the candidate and
-repeat qualification for any changed tree. Tag the tested merge commit
-`v0.1.0` only after acceptance. No command creates tags or schedules jobs.
+repeat qualification for any changed tree. Tag the tested merge only after acceptance. No command creates tags or schedules jobs.

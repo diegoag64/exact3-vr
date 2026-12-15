@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/xr", "crates/host", "crates/blocks", "examples/workshop"]
+members = ["crates/xr", "crates/host", "crates/blocks", "crates/interaction", "examples/workshop", "examples/native-3d"]
 resolver = "2"
 
 [workspace.package]
@@ -13,6 +13,9 @@ exact-game-android = { git = "https://github.com/expo/exact3.git", rev = "c59c49
 exact-game-android-surface-ffi = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
 exact-game-xr = { path = "crates/xr" }
 exact-game-core = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
+exact-game-3d = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
+exact-game-post = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
+exact-game-render-core = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
 exact-game-data = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
 exact-game-replay = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
 exact-gpu-device = { git = "https://github.com/expo/exact3.git", rev = "c59c4965a17357dba379346e64f1151d8fc6768f" }
