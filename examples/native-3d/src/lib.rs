@@ -45,8 +45,7 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
         return Err("requires isolated scripted APK".into());
     }
     let (mut scene, models) = room::room()?;
-    #[cfg(target_os = "android")]
-    headset.prefer_refresh_rate(90.)?;
+    let mut refresh = host::TestRefresh::configure(&mut headset)?;
     headset.register_manifest(bytes)?;
     let mut n = 0u32;
     let mut costs = Vec::with_capacity(900);
@@ -64,8 +63,9 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
         if n > 0 && !pair.focused {
             return Err("lost focus during native probe".into());
         }
+        refresh.observe(&pair);
         let start = std::time::Instant::now();
-        let x = (n as f32 * std::f32::consts::TAU / 180.).sin() * 0.14;
+        let x = room::motion(n);
         for (view, dx) in pair.views.iter_mut().zip([-0.032, 0.032]) {
             view.pose.position.x = x + dx;
             view.pose.position.y = 0.;

@@ -1,3 +1,4 @@
+import {testHz} from "./rates.mjs";
 // Bake before compiling the app so the executor pins the validated manifest.
 import { resolve } from "node:path";
 import { bakeBundle, buildDesktop, packageQuest, qualifyProject } from "./project-api.mjs";
@@ -13,20 +14,24 @@ const bench=mode==="quest-bench";
 if (!["quest-check","quest-bench","pcvr-check","offscreen"].includes(mode) ||
     (flag && !live) || extra.length || (mode==="offscreen" && live))
   throw Error("Use offscreen, quest-check, quest-bench or pcvr-check. Only use --unworn for unattended live checks.");
-if (bench) delete process.env.EXACT_XR_VALIDATION_LAYER;
+const expectedHz=testHz(process.env.EXACT_XR_TEST_HZ,bench?90:null);
+if (bench) {
+  process.env.EXACT_XR_TEST_HZ=String(expectedHz);
+  delete process.env.EXACT_XR_VALIDATION_LAYER;
+}
 if (mode==="quest-check" && !process.env.EXACT_XR_VALIDATION_LAYER)
   throw Error("Set EXACT_XR_VALIDATION_LAYER to the Android arm64 validation library");
 const target=resolve("target");
 const bundle=bakeBundle(native,target);
 if (mode.startsWith("quest-")) {
   const probe=await packageQuest(native,bundle,true,bench);
-  if (live) console.log(qualifyProject(native,target,probe,{bench,timeoutMs:70000}));
+  if (live) console.log(qualifyProject(native,target,probe,{bench,expectedHz,timeoutMs:70000}));
 } else {
   const executable=buildDesktop(native,target);
   if (mode==="offscreen")
     execFileSync(executable,["--offscreen",resolve(target,"native")],{stdio:"inherit",windowsHide:true});
   else {
     await stagePcVr(executable);
-    if (live) console.log(qualifyDesktop({target,executable,...native.qualification}));
+    if (live) console.log(qualifyDesktop({target,executable,...native.qualification,report:log=>native.qualification.report(log,{expectedHz})}));
   }
 }

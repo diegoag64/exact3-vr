@@ -1,3 +1,4 @@
+import {rates} from "../../tools/rates.mjs";
 export default {
   package:"vr-native-3d", bin:"vr-native-3d", library:"vr_native_3d",
   title:"Native Stereo", id:"dev.exact3vr.native3d", probe:"native3d",
@@ -5,7 +6,7 @@ export default {
   qualification:{complete:"Native closed",report},
 };
 
-export function report(log,{bench=false}={}) {
+export function report(log,{bench=false,expectedHz=bench?90:null}={}) {
   const result=log.match(/NATIVE_OK focused=1080 build_p50_us=(\d+) build_p95_us=(\d+)/);
   const steady=log.match(/NATIVE_STEADY .*/);
   if (!result || !steady || !log.includes("Native closed") ||
@@ -14,20 +15,22 @@ export function report(log,{bench=false}={}) {
       log.includes("Vulkan live validation complete")===bench ||
       log.includes("Vulkan live validation enabled")===bench)
     throw Error("Incomplete native stereo check or unexpected validation mode");
-  const summary={geometry:steady[0],focused:1080,buildMedianUs:+result[1],buildP95Us:+result[2]};
+  const summary={...rates(log,1080,expectedHz),geometry:steady[0],focused:1080,buildMedianUs:+result[1],buildP95Us:+result[2]};
   if (!bench) return {...summary,validation:"passed"};
   // qualifyConsumer captures only this APK's pid. Skip the first partial row.
   const rows=log.slice(steady.index,result.index).split("\n")
     .filter(row=>/VrApi\s*:.*App=/.test(row)).slice(1);
-  if (rows.length<7) throw Error("Insufficient steady VrApi measurements");
+  if (rows.length<Math.max(3,Math.floor(630/expectedHz))) throw Error("Insufficient steady VrApi measurements");
   const metric=re=>rows.map(row=>{
     const value=Number(row.match(re)?.[1]);
     if (!Number.isFinite(value)) throw Error("Missing native benchmark field "+re);
     return value;
   });
   const app=metric(/\bApp=([\d.]+)ms/).sort((a,b)=>a-b);
+  if (metric(/\bFPS=\d+\/(\d+)\b/).some(hz=>hz!==expectedHz))
+    throw Error("VrApi display rate differs from "+expectedHz+" Hz");
   const sum=(a,b)=>a+b;
   return {...summary,samples:app.length,appMedianMs:app[Math.floor((app.length-1)/2)],
-    appP95Ms:app[Math.ceil(.95*app.length)-1],minimumFps:Math.min(...metric(/FPS=(\d+)\/90/)),
+    appP95Ms:app[Math.ceil(.95*app.length)-1],minimumFps:Math.min(...metric(/FPS=(\d+)\//)),
     stale:metric(/Stale=(\d+)/).reduce(sum),tears:metric(/Tear=(\d+)/).reduce(sum)};
 }

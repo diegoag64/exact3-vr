@@ -212,12 +212,25 @@ impl Scene {
                 1.,
                 PresentTarget::SharedTexture(target),
             );
+            // Render-core's encoded targets are UNORM. For the final XR
+            // pass, hardware encodes on store and decodes on sampling. That
+            // preserves dark tones without double encoding on presentation.
+            let format = if output == Output::Shared {
+                Format::Rgba8UnormSrgb
+            } else {
+                TARGET_FORMAT
+            };
             // The fullscreen triangle uses vertex_index only.
             for cmd in &mut f.commands {
                 if let Command::CreateRenderPipeline(_, d) = cmd {
                     let start = d.vertex_entry.offset as usize;
                     if &f.bytes[start..start + d.vertex_entry.length as usize] == b"post_vertex" {
                         d.vertices[0].attributes.clear();
+                        for target in &mut d.targets {
+                            if target.format == TARGET_FORMAT {
+                                target.format = format;
+                            }
+                        }
                     }
                 }
             }
@@ -229,7 +242,7 @@ impl Scene {
                         target,
                         TextureDesc {
                             size: Size { width, height },
-                            format: TARGET_FORMAT,
+                            format,
                             usage: TextureUsage::RENDER_ATTACHMENT
                                 | TextureUsage::COPY_SRC
                                 | TextureUsage::TEXTURE_BINDING,
@@ -258,7 +271,7 @@ impl Scene {
 
 // Exact3 normally encodes sRGB into its UNORM target. The final OpenXR
 // presentation draw already encodes on write to the borrowed sRGB image.
-// Keep that intermediate linear. Fail closed if the pinned post pass changes.
+// Output linear values to the sRGB attachment. Refuse unexpected shader changes.
 pub fn shader_source(src: &str, output: Output) -> Result<std::borrow::Cow<'_, str>, String> {
     const ENCODE:&str="return select(effected, vec4f(post_linear_to_srgb(effected.rgb), effected.a), stepped.z != 0u);";
     if output == Output::Shared && src.contains("fn post_vertex") {
