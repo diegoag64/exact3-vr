@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { quest, consumerId } from "../android/build.mjs";
-import { qualifyConsumer } from "./qualify.mjs";
+import { qualifyConsumer, qualifyDesktop } from "./qualify.mjs";
 import { stagePcVr } from "./pcvr.mjs";
 
 const sdk = resolve(import.meta.dir, "..");
@@ -80,10 +80,11 @@ export function replayProject(p,exe,dir) {
 
 export async function runProject(p,mode,args) {
   const scripted=mode==="quest-check";
-  const unworn=scripted && args.length===1 && args[0]==="--unworn";
-  if (!["sim","check","pcvr","pcvr-build","quest","quest-check"].includes(mode) ||
+  const desktop=mode==="pcvr-check" && p.qualification?.desktop===true;
+  const unworn=(scripted || desktop) && args.length===1 && args[0]==="--unworn";
+  if (!desktop && !["sim","check","pcvr","pcvr-build","quest","quest-check"].includes(mode) ||
       (args.length && !unworn && mode!=="sim")) throw Error("Invalid project arguments");
-  if (unworn && !process.env.EXACT_XR_VALIDATION_LAYER) throw Error("Set EXACT_XR_VALIDATION_LAYER");
+  if (scripted && unworn && !process.env.EXACT_XR_VALIDATION_LAYER) throw Error("Set EXACT_XR_VALIDATION_LAYER");
   const target=resolve(mode==="check" && process.env.CARGO_TARGET_DIR || "target");
   const bundle=bakeProject(p,target);
   if (mode==="quest" || scripted) {
@@ -98,6 +99,10 @@ export async function runProject(p,mode,args) {
   else if (mode==="sim") run(exe,"--sim",...args);
   else {
     await stagePcVr(exe);
+    if (desktop && unworn) {
+      const {complete,report}=p.qualification;
+      qualifyDesktop({target,executable:exe,complete,report});
+    }
     if (mode==="pcvr") run(exe,"--pcvr");
   }
 }

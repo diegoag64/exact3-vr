@@ -20,6 +20,7 @@ export async function projectCli(root) {
     check:entry("check"),sim:{...entry("sim"),usage:"[simulator options]",accept:()=>true},
     pcvr:entry("pcvr"),"pcvr-build":entry("pcvr-build"),quest:entry("quest"),
     "quest-check":{...entry("quest-check"),usage:"[--unworn]",accept:unworn},
+    ...(project.qualification.desktop===true?{"pcvr-check":{...entry("pcvr-check"),usage:"[--unworn]",accept:unworn}}:{}),
     ...project.commands,
     handoff:handoff(join(import.meta.dir,"quest-handoff.mjs")),
     upgrade:{usage:"SDK_SHA_OR_TAG"},

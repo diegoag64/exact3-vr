@@ -1,0 +1,29 @@
+[package]
+name = "vr-studio"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+exact-game-core.workspace = true
+exact-game-data.workspace = true
+exact-game-xr.workspace = true
+exact-vr-interaction = { path = "../../crates/interaction" }
+
+[target.'cfg(any(windows, target_os = "android"))'.dependencies]
+exact-vr-native = { path = "../../crates/native" }
+exact-game-3d.workspace = true
+exact-game-quest-vulkan = { path = "../../crates/host", features = ["simulator"] }
+exact-gpu-device.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+exact-gpu-vulkan.workspace = true
+cpal = "0.18"
+
+[target.'cfg(target_os = "android")'.dependencies]
+exact-game-host.workspace = true
+exact-game-android.workspace = true
+exact-game-android-surface-ffi.workspace = true

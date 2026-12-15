@@ -12,6 +12,11 @@ For an interactive game start with [Workshop](examples/workshop). Grab a
 block, carry it, and point at a physical reset sign. The starter includes
 audio, haptic requests and checked simulator replay.
 
+Choose [Studio](examples/studio) for native lit Exact3 solids. Throw a
+striped cube onto a target and reset it with a ray. Use
+`bun tools/vr.mjs new ../my_lane --native` to start from this example.
+Workshop remains the default.
+
 The [0.1.0 compatibility matrix and migration guide](docs/versions.md) describe the [experimental release](CHANGELOG.md).
 
 The [native 3D experiment](examples/native-3d) checks lit stereo views offscreen and on Quest and Windows OpenXR.
@@ -27,7 +32,7 @@ bun tools/vr.mjs sim
 ```
 
 On Windows x64, check runs the workspace suite, offscreen tracking room,
-Workshop interaction and image replay. The simulator does not need OpenXR.
+Workshop and Studio replay, and the native stereo projection checks. The simulator does not need OpenXR.
 Use `doctor pcvr` before `pcvr` and `doctor quest` before `quest`. The latter
 builds the tracked APK only. See [Workshop](examples/workshop) for controls
 and [qualification](docs/qualification.md) before any unworn run.
@@ -42,7 +47,7 @@ It never changes system settings. Project-only paths can go in an ignored
 
 To make a separate game from a published checkout, run
 `bun tools/vr.mjs new ../my_room`. Choose a new lowercase folder. The
-generator refuses existing directories and copies the editable Workshop
+generator refuses existing directories and copies the selected starter
 source, play script, license and toolchain. It writes a standalone manifest
 with immutable Git dependencies, resolves the lock and supplies a local
 launcher. A game named `tracking` uses `dev.exact3vr.games.tracking`

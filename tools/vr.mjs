@@ -35,9 +35,9 @@ export const handoff = path => ({steps:[[path]], usage:"SERIAL check | SERIAL re
 if (import.meta.main) {
   const workshop = mode => ({steps:[["tools/workshop.mjs",mode]]});
   launch({root:resolve(import.meta.dir,".."),manifests:["Cargo.toml","examples/hello-vr/Cargo.toml"],commands:{
-    new:{steps:[["tools/new.mjs"]],usage:"NEW_DIRECTORY",accept:a=>a.length===1},
+    new:{steps:[["tools/new.mjs"]],usage:"NEW_DIRECTORY [--native]",accept:a=>a.length===1 || (a.length===2 && a[1]==="--native")},
     check:{steps:[["tools/check.mjs"],...(process.platform==="win32" ?
-      [["tools/tracking.mjs","--offscreen"],["tools/workshop.mjs","check"]] : [])]},
+      [["tools/tracking.mjs","--offscreen"],["tools/workshop.mjs","check"],["tools/native.mjs"],["tools/studio.mjs","check"]] : [])]},
     sim:{...workshop("sim"),usage:"[simulator options]",accept:()=>true},
     replay:workshop("check"),
     "pcvr-build":workshop("pcvr-build"),
