@@ -151,7 +151,7 @@ fn centroid(bytes: &[u8], width: u32) -> [f32; 2] {
 
 // Read the same intermediate the OpenXR presentation draw samples. The
 // desktop Readback post variant alone cannot detect linear UNORM banding.
-fn verify_materials(i: usize, width: u32, height: u32, bytes: &[u8]) {
+fn verify_materials(tag: &str, i: usize, width: u32, height: u32, bytes: &[u8]) {
     assert_eq!((width, height), (800, 500));
     let centre = [424usize, 376][i];
     let count = |left: usize, top: usize, w: usize, h: usize, test: fn(u8, u8, u8) -> bool| {
@@ -160,6 +160,15 @@ fn verify_materials(i: usize, width: u32, height: u32, bytes: &[u8]) {
             .filter(|&j| test(bytes[j], bytes[j + 1], bytes[j + 2]))
             .count()
     };
+    // The top of the centre rail crosses the same subpixel row in both
+    // eyes. Single sampling jumps straight from the teal wall to cream.
+    let mixed = count(centre - 60, 148, 121, 2, |r, _, _| (125..220).contains(&r));
+    println!("materials {tag} eye {i}: {mixed} mixed rail pixels");
+    match tag {
+        "single" => assert_eq!(mixed, 0),
+        "four" => assert!(mixed >= 100, "missing antialiased rail edge"),
+        _ => unreachable!(),
+    }
     assert!(
         count(centre - 40, 235, 80, 20, |r, g, b| r > 160
             && g < 120
@@ -254,7 +263,7 @@ fn capture(
                         ..
                     } => {
                         if matches!(tag, "single" | "four") {
-                            verify_materials(i, width, height, &bytes);
+                            verify_materials(tag, i, width, height, &bytes);
                         } else {
                             let green = bytes
                                 .as_chunks::<4>()

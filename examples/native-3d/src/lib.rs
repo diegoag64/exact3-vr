@@ -41,6 +41,34 @@ pub fn desktop() -> Result<()> {
         _ => Err("use tools/native.mjs".into()),
     }
 }
+// Focus may be lost and regained while OpenXR skips rendering. Check the
+// epoch before accepting even the frame that ends a timed run.
+#[derive(Default)]
+struct ContinuousFocus(Option<u64>);
+
+impl ContinuousFocus {
+    fn observe(&mut self, focused: bool, epoch: u64) -> Result<()> {
+        match self.0 {
+            None if focused => self.0 = Some(epoch),
+            Some(start) if !focused || epoch != start => {
+                return Err("lost focus during native probe".into())
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn focus_must_remain_unbroken_after_startup() {
+    let mut focus = ContinuousFocus::default();
+    focus.observe(false, 0).unwrap();
+    focus.observe(true, 1).unwrap();
+    focus.observe(true, 1).unwrap();
+    assert!(focus.observe(true, 3).is_err());
+    assert!(focus.observe(false, 2).is_err());
+}
+
 fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
     #[cfg(target_os = "android")]
     if option_env!("EXACT_VK_SCRIPTED") != Some("1") {
@@ -63,6 +91,7 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
     headset.register_manifest(bytes)?;
     let mut n = 0u32;
     let soak = cfg!(target_os = "android") && option_env!("EXACT_NATIVE_SOAK") == Some("1");
+    let mut focus = ContinuousFocus::default();
     let mut steady = None;
     let mut costs = Vec::with_capacity(900);
     headset.run_stereo(|mut pair| {
@@ -73,6 +102,7 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
                 _ => {}
             }
         }
+        focus.observe(pair.focused, pair.focus_epoch)?;
         if soak && steady.is_some_and(|t: std::time::Instant| t.elapsed().as_secs() >= 600) {
             host::log(
                 false,
@@ -85,9 +115,6 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
         }
         if !soak && n == 1080 {
             return Ok(None);
-        }
-        if n > 0 && !pair.focused {
-            return Err("lost focus during native probe".into());
         }
         refresh.observe(&pair);
         let start = std::time::Instant::now();
@@ -132,9 +159,14 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
         if !ticket.ready {
             return Err("script missed ticket".into());
         }
+        let actual = match scene.verified_samples() {
+            Some(host::gpu::SampleCount::One) => 1,
+            Some(host::gpu::SampleCount::Two) => 2,
+            _ => return Err("unverified counter attachments".into()),
+        };
         host::log(
             false,
-            &format!("NATIVE_COUNTER samples={} ticket=done", samples.unwrap()),
+            &format!("NATIVE_COUNTER verified_samples={actual} ticket=done"),
         );
     }
     costs.sort_unstable();

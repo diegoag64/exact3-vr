@@ -6,9 +6,10 @@ const sample="VrApi: FPS=90/90 App=3.5ms Tear=0 Stale=1\n";
 const session="Vulkan stereo projection submitted\nVulkan projection frames=1080 period_ns=11111219 cpu_over=0 host_max_us=100 focused=true\nNATIVE_STEADY eyes=fixture\n"+
   sample.repeat(9)+"NATIVE_OK focused=1080 build_p50_us=50 build_p95_us=70\nNative closed";
 test("the counter benchmark needs the panel transition and the original benchmark excludes it",()=>{
-  const counter=session.replace("NATIVE_OK","NATIVE_COUNTER samples=2 ticket=done\nNATIVE_OK");
+  const counter=session.replace("NATIVE_OK","NATIVE_COUNTER verified_samples=2 ticket=done\nNATIVE_OK");
   expect(report(counter,{bench:true,counter:true}).workload).toBe("counter-2x");
   expect(()=>report(counter,{bench:true,counter:true,samples:"1"})).toThrow();
+  expect(()=>report(counter.replace("verified_samples","samples"),{bench:true,counter:true})).toThrow();
   const slow=counter.replaceAll("samples=2","samples=1").replaceAll("FPS=90/90","FPS=65/90");
   expect(report(slow,{bench:true,counter:true,samples:"1"}).meetsFpsTarget).toBe(false);
   expect(()=>report(session,{bench:true,counter:true})).toThrow();
@@ -37,6 +38,9 @@ test("soak needs ten steady minutes and continuous samples",()=>{
     .replace("NATIVE_OK","NATIVE_SOAK steady_ms=600002\nNATIVE_OK");
   const mode={soak:true,bench:true};
   expect(report(long,mode).samples).toBe(600);
+  const cycle="session VISIBLE\nsession FOCUSED\n";
+  expect(()=>report(long.replace(sample,sample+cycle),mode)).toThrow("Interrupted");
+  expect(report(cycle+long.replace("NATIVE_OK","session VISIBLE\nNATIVE_OK"),mode).samples).toBe(600);
   for(const bad of [long.replace("600002","599999"),long.replace(sample.repeat(100),""),session])
     expect(()=>report(bad,mode)).toThrow();
   expect(()=>report(long,{bench:true})).toThrow();

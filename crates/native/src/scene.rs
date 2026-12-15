@@ -12,7 +12,7 @@ use exact_game_core::{
     ViewId, ViewTick, World,
 };
 use exact_game_quest_vulkan::{gpu::*, EyeCamera};
-use exact_game_render_core::{Place, Renderer, TARGET_FORMAT};
+use exact_game_render_core::{PassTarget, Place, Renderer, ScheduledPass, TARGET_FORMAT};
 
 #[derive(Clone, Copy, Data)]
 pub struct Model {
@@ -138,6 +138,7 @@ impl Game for Stage {
 pub struct Scene {
     sim: Sim,
     renderer: Renderer,
+    samples: SampleCount,
     assets: Option<ModelAssets>,
     views: [View; 2],
     targets: Option<([[u32; 2]; 2], u32, Output)>,
@@ -230,6 +231,7 @@ impl Scene {
             sim: Sim::new::<Stage>(assets.is_some(), 1, Identity::default())
                 .map_err(|e| format!("{e:?}"))?,
             renderer,
+            samples,
             assets,
             views: [
                 view(0),
@@ -305,7 +307,6 @@ impl Scene {
         if base + 1 >= exact_game_render_core::HANDLE_BASE {
             return Err("host texture ids exhausted".into());
         }
-        self.targets = Some((sizes, base, output));
         self.sim.edit(|w| {
             let mut display = w.resource_mut::<Display>();
             display.eyes = fits.map(Into::into);
@@ -326,14 +327,28 @@ impl Scene {
         let [left, right] = &mut self.views;
         self.renderer
             .advance(&mut self.sim, &mut [left, right], 1, &Settings::default());
-        Ok(std::array::from_fn(|i| {
+        let frames = std::array::from_fn(|i| {
             let target = Handle::new(base + i as u32, 1);
-            let mut f = self.renderer.frame(
-                &self.sim,
-                &self.views[i],
-                1.,
-                PresentTarget::SharedTexture(target),
-            );
+            let present = PresentTarget::SharedTexture(target);
+            let mut f = if self.assets.is_some() {
+                // Only linear producers draw here. The default encoded pass
+                // would load scene depth and force single sampling. Resolve
+                // the scene into the tone map and let Exact3 merge sun passes.
+                let passes = [
+                    ScheduledPass::color()
+                        .named("post.scene")
+                        .target(PassTarget::Linear("post.scene", sizes[i])),
+                    ScheduledPass::color()
+                        .named("post")
+                        .clear(None, true)
+                        .reads(&["post.scene"])
+                        .effect(0),
+                ];
+                self.renderer
+                    .frame_lit_scheduled(&self.sim, &self.views[i], 1., present, &passes)
+            } else {
+                self.renderer.frame(&self.sim, &self.views[i], 1., present)
+            };
             // Render-core's encoded targets are UNORM. For the final XR
             // pass, hardware encodes on store and decodes on sampling. That
             // preserves dark tones without double encoding on presentation.
@@ -387,7 +402,71 @@ impl Scene {
                 });
             }
             f
-        }))
+        });
+        if old.is_none() && self.assets.is_some() {
+            verify_samples(&frames, self.samples)?;
+        }
+        self.targets = Some((sizes, base, output));
+        Ok(frames)
+    }
+
+    /// Sample count confirmed against both asset scene passes on the first
+    /// pair. Plain scenes and scenes without a verified pair return None.
+    pub fn verified_samples(&self) -> Option<SampleCount> {
+        (self.assets.is_some() && self.targets.is_some()).then_some(self.samples)
+    }
+}
+
+// Both eyes can share the same allocation. Inspect the first pair in
+// submission order so a view declared by the left eye is visible to the right.
+fn verify_samples(frames: &[Frame; 2], expected: SampleCount) -> Result<(), String> {
+    let mut textures = Vec::new();
+    let mut views = Vec::new();
+    for (eye, frame) in frames.iter().enumerate() {
+        let mut scene = None;
+        for cmd in &frame.commands {
+            match cmd {
+                Command::CreateTexture(texture, desc) => textures.push((*texture, desc.samples)),
+                Command::CreateTextureView(view, texture) => views.push((*view, *texture)),
+                Command::BeginRenderPass(pass) if !pass.colors.is_empty() => {
+                    scene = Some(pass);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let pass = scene.ok_or("missing native scene pass")?;
+        let samples = |id| {
+            let (_, texture) = views.iter().rev().find(|(view, _)| *view == id)?;
+            textures
+                .iter()
+                .rev()
+                .find(|(t, _)| t == texture)
+                .map(|(_, s)| *s)
+        };
+        let color = &pass.colors[0];
+        let depth = pass.depth.as_ref().and_then(|d| samples(d.view));
+        let resolve = if expected == SampleCount::One {
+            color.resolve.is_none()
+        } else {
+            color.resolve.and_then(samples) == Some(SampleCount::One)
+        };
+        if samples(color.view) != Some(expected) || depth != Some(expected) || !resolve {
+            return Err(format!(
+                "eye {eye} expected {expected:?} scene attachments, got colour {:?}, depth {depth:?}, resolve {:?}",
+                samples(color.view), color.resolve.and_then(samples)
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn single_sample_commands_cannot_qualify_as_multisampled() {
+    let frames = bake_frames(Output::Shared).unwrap();
+    verify_samples(&frames, SampleCount::One).unwrap();
+    for count in [SampleCount::Two, SampleCount::Four] {
+        assert!(verify_samples(&frames, count).is_err());
     }
 }
 

@@ -15,13 +15,17 @@ export function report(log,{bench=false,soak=false,counter=false,samples="2",exp
       log.includes("Vulkan live validation complete")===bench ||
       log.includes("Vulkan live validation enabled")===bench)
     throw Error("Incomplete native stereo check or unexpected validation mode");
-  if (counter!==log.includes(`NATIVE_COUNTER samples=${samples} ticket=done`) || (!counter && log.includes("NATIVE_COUNTER")))
+  if (counter!==log.includes(`NATIVE_COUNTER verified_samples=${samples} ticket=done`) || (!counter && log.includes("NATIVE_COUNTER")))
     throw Error("Unexpected native scene or unfinished panel");
   const focused=+result[1];
   const steadyMs=Number(log.match(/NATIVE_SOAK steady_ms=(\d+)/)?.[1]??0);
   if (soak ? !bench || steadyMs<600000 || focused<=180 : focused!==1080 || steadyMs)
     throw Error("Unexpected native workload length");
   const summary={workload:counter?`counter-${samples}x`:'room-1x',...rates(log,focused,expectedHz),geometry:steady[0],focused,steadyMs,buildMedianUs:+result[2],buildP95Us:+result[3]};
+  // The runtime also records transitions that happen between submissions.
+  // Ignore startup and the normal exit after the final timed frame.
+  if (soak && /\bsession (?:VISIBLE|SYNCHRONIZED|STOPPING|IDLE)\b/.test(log.slice(steady.index,log.indexOf("NATIVE_SOAK"))))
+    throw Error("Interrupted native soak");
   if (!bench) return {...summary,validation:"passed"};
   // qualifyConsumer captures only this APK's pid. Skip the first partial row.
   const rows=log.slice(steady.index,result.index).split("\n")
