@@ -85,7 +85,9 @@ consumer. It runs the SDK checks, generates Workshop and Studio separately and t
 alongside the consumer. Windows also runs all three launchers' local checks. A consumer pinned to
 the same Git tree as a merge commit is accepted. A different tree fails
 before the suite starts. The local target/matrix-*/passed.json receipt records
-each project revision, the engine and whether desktop replay ran. Keep the consumer's
+each project revision, the engine and whether desktop replay ran. Generated
+projects and their shared build directory are temporary. Set
+EXACT_VR_KEEP_TEMP=1 to keep them after a check. Keep the consumer's
 check command hardware-free. Use [device qualification](qualification.md)
 separately for the release candidate.
 
