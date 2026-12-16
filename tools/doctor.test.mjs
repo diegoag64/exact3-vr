@@ -22,13 +22,13 @@ test("a generated game cannot replace an SDK app or its probe", () => {
 test("check all Exact3 revisions across consumer and host manifests",()=>{
   const root = mkdtempSync(join(tmpdir(),"vr-doctor-"));
   const a=join(root,"a"), b=join(root,"b");
-  const dep=sha=>'core = { git = "https://github.com/expo/exact3.git", rev = "'+sha+'" }';
+  const dep=sha=>'core = { git = "https://github.com/expo/exact.git", rev = "'+sha+'" }';
   try {
     for (const version of ["34","37.2","preview"]) mkdirSync(join(root,"platforms","android-"+version),{recursive:true});
     expect(androidPlatform(root)).toBe(join(root,"platforms","android-37.2"));
     writeFileSync(a,dep("a".repeat(40)));
     writeFileSync(b,dep("a".repeat(40)));
-    expect(pins([a,b])["expo/exact3"]).toBe("a".repeat(40));
+    expect(pins([a,b])["expo/exact"]).toBe("a".repeat(40));
     for (const bad of ["b".repeat(40),"main"]) {
       writeFileSync(b,dep(bad));
       expect(()=>pins([a,b])).toThrow("revision");

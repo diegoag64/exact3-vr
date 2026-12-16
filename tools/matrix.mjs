@@ -23,14 +23,19 @@ function checkTree(cwd) {
 }
 const revision=checkTree(sdk);
 const gameRevision=checkTree(game);
-const engine=pins([join(sdk,"Cargo.toml"),join(sdk,"examples/hello-vr/Cargo.toml")])["expo/exact3"];
+const engine=pins([join(sdk,"Cargo.toml"),join(sdk,"examples/hello-vr/Cargo.toml")])["expo/exact"];
 function verify(cwd) {
   const {packages}=JSON.parse(output(cwd,"cargo","metadata","--locked","--format-version","1",
     "--filter-platform","x86_64-pc-windows-msvc"));
   const sources=repository=>[...new Set(packages.map(p=>p.source)
     .filter(s=>s?.startsWith("git+https://github.com/"+repository+".git?"))
     .map(s=>s.split("#")[1]))];
-  const engines=sources("expo/exact3"),hosts=sources("diegoag64/exact3-vr");
+  const engines=sources("expo/exact"),hosts=sources("diegoag64/exact3-vr");
+  if (cwd===game && !hosts.length && engines.length===1 && engines[0]===engine) {
+    const local=packages.filter(p=>p.name==="exact-game-quest-vulkan");
+    if (local.length===1 && local[0].source===null &&
+        resolve(local[0].manifest_path)===join(sdk,"crates","host","Cargo.toml")) return revision;
+  }
   if (engines.length!==1 || engines[0]!==engine || hosts.length!==1 || !/^[a-f0-9]{40}$/.test(hosts[0]))
     throw Error("Expected a single matching engine and SDK in "+cwd);
   const tree=sha=>output(sdk,"git","rev-parse","--verify",sha+"^{tree}");

@@ -8,22 +8,22 @@ version = "0.2.0"
 license = "MIT"
 
 [workspace.dependencies]
-exact-game-asset = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
-exact-game-asset-bake = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
-exact-game-host = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
-exact-game-android = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
-exact-game-android-surface-ffi = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
+exact-game-asset = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c" }
+exact-game-asset-bake = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c" }
+exact-game-host = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c" }
+exact-game-android = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c" }
+exact-game-android-surface-ffi = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c" }
 exact-game-xr = { path = "crates/xr" }
-exact-game-core = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
-exact-game-3d = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
-exact-game-post = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
-exact-game-render-core = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
-exact-game-data = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
-exact-game-replay = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
-exact-gpu-device = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
-exact-gpu-vulkan = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
-exact-gpu-bake = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
-exact-gpu-manifest = { git = "https://github.com/expo/exact3.git", rev = "31469b32e8dbed3ae07934bfad9688d4b77e728b" }
+exact-game-core = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c" }
+exact-game-3d = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c" }
+exact-game-post = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c" }
+exact-game-render-core = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c" }
+exact-game-data = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c" }
+exact-game-replay = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c" }
+exact-gpu-device = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c" }
+exact-gpu-vulkan = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c" }
+exact-gpu-bake = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c" }
+exact-gpu-manifest = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c" }
 
 [profile.dev]
 opt-level = 1

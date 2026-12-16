@@ -21,7 +21,7 @@ export function pins(manifests) {
   for (const path of manifests) {
     const source = readFileSync(path,"utf8");
     for (const line of source.split(/\r?\n/)) {
-      const repository = line.match(/git\s*=\s*"https:\/\/github.com\/(expo\/exact3|diegoag64\/exact3-vr)\.git"/)?.[1];
+      const repository = line.match(/git\s*=\s*"https:\/\/github.com\/(expo\/exact|diegoag64\/exact3-vr)\.git"/)?.[1];
       if (!repository || line.trimStart().startsWith("#")) continue;
       const hash = line.match(/rev\s*=\s*"([0-9a-f]{40})"/)?.[1];
       if (!hash || (revisions.has(repository) && revisions.get(repository) !== hash))
@@ -29,7 +29,7 @@ export function pins(manifests) {
       revisions.set(repository,hash);
     }
   }
-  if (!revisions.has("expo/exact3")) throw Error("No Exact3 revision found");
+  if (!revisions.has("expo/exact")) throw Error("No Exact3 revision found");
   return Object.fromEntries(revisions);
 }
 

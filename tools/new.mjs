@@ -12,14 +12,14 @@ const target=resolve(folder);
 const { name } = workshopApp(target);
 const root=resolve(import.meta.dir,"..");
 const revision=publishedRevision(root);
-const engine=pins([join(root,"Cargo.toml")])["expo/exact3"];
+const engine=pins([join(root,"Cargo.toml")])["expo/exact"];
 const sample=native?"studio":"workshop";
 const starter=join(root,"examples",sample);
 const manifest=readFileSync(join(starter,"Cargo.toml"),"utf8")
   .replace(`name = "vr-${sample}"`,'name = "vr-'+name+'"')
   .replace(/^([\w-]+)(?:\.workspace = true| = \{ path = .+)\r?$/gm,(_,pkg)=>{
     const external=["exact-game-xr","exact-vr-native","exact-vr-blocks","exact-vr-interaction","exact-game-quest-vulkan"].includes(pkg);
-    const repository=external?"diegoag64/exact3-vr":"expo/exact3";
+    const repository=external?"diegoag64/exact3-vr":"expo/exact";
     const features=pkg==="exact-game-quest-vulkan"?', features = ["simulator"]':"";
     return pkg+' = { git = "https://github.com/'+repository+'.git", rev = "'+(external?revision:engine)+'"'+features+' }';
   });

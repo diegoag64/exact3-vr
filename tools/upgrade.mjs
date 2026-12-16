@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { pins } from "./doctor.mjs";
 
-const engine = "expo/exact3";
+const engine = "expo/exact";
 const host = "diegoag64/exact3-vr";
 export const sha = value => typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
 export function repin(text, repo, revision) {

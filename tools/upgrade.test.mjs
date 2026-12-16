@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repin, upgrade } from "./upgrade.mjs";
 
-const line='a = { git = "https://github.com/expo/exact3.git", rev = "'+"a".repeat(40)+'" }\r\n';
+const line='a = { git = "https://github.com/expo/exact.git", rev = "'+"a".repeat(40)+'" }\r\n';
 test("only replaces the requested repository and preserves comments and CRLF",()=>{
-  expect(repin("# "+line+line,"expo/exact3","b".repeat(40))).toBe("# "+line+line.replace("a".repeat(40),"b".repeat(40)));
-  expect(()=>repin(line,"expo/exact3","main")).toThrow();
+  expect(repin("# "+line+line,"expo/exact","b".repeat(40))).toBe("# "+line+line.replace("a".repeat(40),"b".repeat(40)));
+  expect(()=>repin(line,"expo/exact","main")).toThrow();
 });
 test("failed locked verification restores manifests and lockfiles byte for byte",()=>{
   const dir=mkdtempSync(join(tmpdir(),"upgrade-"));

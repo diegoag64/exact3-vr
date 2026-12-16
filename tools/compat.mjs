@@ -6,7 +6,7 @@ import { copyFileSync, mkdirSync, mkdtempSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 process.chdir(resolve(import.meta.dir, ".."));
-const engine = "https://github.com/expo/exact3.git";
+const engine = "https://github.com/expo/exact.git";
 const args = process.argv.slice(2);
 const revision = args[0] ?? execFileSync("git", ["ls-remote", "--exit-code", engine, "refs/heads/main"],
   {encoding:"utf8", windowsHide:true}).split(/\s/)[0];
