@@ -27,3 +27,4 @@ exact-gpu-manifest = { git = "https://github.com/expo/exact3.git", rev = "31469b
 
 [profile.dev]
 opt-level = 1
+debug = "line-tables-only"

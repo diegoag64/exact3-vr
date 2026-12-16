@@ -78,13 +78,19 @@ bun tools/tracking.mjs --offscreen
 
 The example checks disparity, the response to a head translation and the trigger highlight. It writes both poses under `target/debug/examples`. For validation, set `EXACT_VK_VALIDATE=1` and ensure the x64 Khronos validation layer is discoverable. Use `VK_LAYER_PATH` for a local layer directory.
 
+Development builds of the SDK and new starters keep source line numbers
+for backtraces. Set CARGO_PROFILE_DEV_DEBUG=2 for full debugger symbols.
+
 ## Check a new engine revision locally
 
 From a Git checkout, run `bun tools/compat.mjs` to check current upstream
 main, or append a full commit SHA. The command copies tracked files from
 the working tree into a new target/compat-* directory, refreshes both
 dependency graphs there and runs the local suite plus Windows offscreen
-rendering. It prints the candidate SHA and leaves the copy for inspection.
+rendering. It prints the candidate SHA and removes the copy on success or failure.
+Set EXACT_VR_KEEP_TEMP=1 before running a compatibility, matrix or replay
+check to keep its temporary files for inspection. Clear the variable after
+debugging. A hard interruption may leave the printed workspace behind.
 It does not update your pins, publish anything or run a device test.
 To adopt a tested commit, run `bun tools/vr.mjs upgrade EXACT3_SHA` from a clean SDK
 checkout. Use the full lowercase SHA. Review both Cargo manifests and lockfiles,

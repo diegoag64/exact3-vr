@@ -53,7 +53,7 @@ writeFileSync(simulator,readFileSync(simulator,"utf8")
 copyFileSync(join(starter,"play.xr"),join(target,"play.xr"));
 for (const file of ["rust-toolchain.toml","LICENSE","Cargo.lock"]) copyFileSync(join(root,file),join(target,file));
 copyFileSync(join(root,"tools/project.mjs"),join(target,"tools/vr.mjs"));
-writeFileSync(join(target,"Cargo.toml"),manifest+'\n[workspace]\n\n[profile.dev]\nopt-level = 1\n');
+writeFileSync(join(target,"Cargo.toml"),manifest+'\n[workspace]\n\n[profile.dev]\nopt-level = 1\ndebug = "line-tables-only"\n');
 writeFileSync(join(target,".gitignore"),"/target/\n.env\n*.xrt\n");
 writeFileSync(join(target,"README.md"),"# "+name+"\n\nRun `bun tools/vr.mjs doctor desktop`, then `bun tools/vr.mjs check` or `bun tools/vr.mjs sim`. Edit vr.config.mjs, src/game.rs and play.xr together. Use bun tools/vr.mjs upgrade SDK_SHA to refresh both pins. Commit Cargo.lock.\n\n[Controls and safe Quest qualification](https://github.com/diegoag64/exact3-vr/tree/"+revision+"/examples/"+sample+")\n");
 execFileSync("cargo",["tree","--depth","0"],{cwd:target,stdio:"inherit",windowsHide:true});

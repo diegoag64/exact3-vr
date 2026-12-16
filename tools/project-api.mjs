@@ -1,12 +1,13 @@
 // Project policy lives with the app. Neither a game name nor a scene is
 // required by the build, replay or device paths.
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { quest, consumerId } from "../android/build.mjs";
 import { qualifyConsumer, qualifyDesktop } from "./qualify.mjs";
 import { rates, testHz } from "./rates.mjs";
+import { withTemporaryDirectory } from "./temporary.mjs";
 import { stagePcVr } from "./pcvr.mjs";
 
 const sdk = resolve(import.meta.dir, "..");
@@ -82,7 +83,7 @@ export function replayProject(p,exe,dir) {
     run(exe,"--sim","--replay",path+".xrt","--save",path+"-replay.png");
     if (!readFileSync(path+".png").equals(readFileSync(path+"-replay.png")))
       throw Error("Replay image changed for "+name);
-    console.log("Matched replay",path+".png");
+    console.log("Matched replay",name);
   }
 }
 
@@ -104,7 +105,7 @@ export async function runProject(p,mode,args) {
   if (process.platform!=="win32") throw Error("Use Windows x64 for desktop rendering");
   process.env.EXACT_VK_SCRIPTED="0";
   const exe=buildDesktop(p,target);
-  if (mode==="check") replayProject(p,exe,mkdtempSync(join(target,"replay-")));
+  if (mode==="check") withTemporaryDirectory(target,"replay-",dir=>replayProject(p,exe,dir));
   else if (mode==="sim") run(exe,"--sim",...args);
   else {
     await stagePcVr(exe);
