@@ -16,3 +16,6 @@ exact-game-core = { git = "https://github.com/expo/exact.git", rev = "f3813375de
 [target.'cfg(windows)'.dependencies]
 host = { package = "exact-game-quest-vulkan", path = "../../crates/host", optional = true }
 exact-gpu-vulkan = { git = "https://github.com/expo/exact.git", rev = "f3813375dec50c59f02de7dc08ac1953204dd11c", optional = true, features = ["borrowed-presentation"] }
+
+[profile.dev]
+debug = "line-tables-only"
