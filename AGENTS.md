@@ -13,6 +13,14 @@ Read docs/qualification.md before any hardware launch. Confirm the device is sta
 
 ## Pull requests
 
+Read the [root README](README.md) when starting work intended for merge.
+Before opening, updating or merging a PR, check its claims about headset
+support, prerequisites, commands and examples against the final changes.
+Update the README in the same PR when those claims change. Distinguish
+headset playtests from builds, simulation and automated checks. Keep the
+quick start short and link detailed instructions from the [SDK guide](docs/sdk-guide.md).
+Leave the README unchanged when it is still accurate.
+
 Use a short, action-oriented title naming the affected feature. In a stack,
 link the parent PR and describe only what this layer adds. Use these Markdown
 headings in the PR body.
