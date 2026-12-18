@@ -129,6 +129,7 @@ impl Controls {
         instance: &xr::Instance,
         session: &xr::Session<G>,
         touch_plus: Option<&'static str>,
+        #[cfg(windows)] frame_profile: Option<&'static str>,
     ) -> Result<(Self, xr::Action<xr::Haptic>), String> {
         let path = |text: &str| {
             instance
@@ -200,6 +201,49 @@ impl Controls {
             }
             for p in both("grip/pose")? {
                 touch.push(xr::Binding::new(&grip, p));
+            }
+            #[cfg(windows)]
+            if let Some(profile) = frame_profile {
+                let mut frame = touch.clone();
+                for p in both("trigger/value")? {
+                    frame.push(xr::Binding::new(&trigger, p));
+                }
+                for p in both("squeeze/value")? {
+                    frame.push(xr::Binding::new(&squeeze, p));
+                }
+                for p in both("thumbstick")? {
+                    frame.push(xr::Binding::new(&stick, p));
+                }
+                for (action, suffix) in [
+                    (&trigger_down, "trigger/click"),
+                    (&squeeze_down, "squeeze/click"),
+                    (&stick_down, "thumbstick/click"),
+                ] {
+                    for p in both(suffix)? {
+                        frame.push(xr::Binding::new(action, p));
+                    }
+                }
+                // Match SteamVR's Touch remapping, including the three upper buttons.
+                for (action, left, right) in [
+                    (&primary, "dpad_down", "a"),
+                    (&secondary, "dpad_left", "x"),
+                    (&secondary, "dpad_up", "y"),
+                    (&secondary, "dpad_right", "b"),
+                ] {
+                    frame.push(xr::Binding::new(
+                        action,
+                        path(&format!("/user/hand/left/input/{left}/click"))?,
+                    ));
+                    frame.push(xr::Binding::new(
+                        action,
+                        path(&format!("/user/hand/right/input/{right}/click"))?,
+                    ));
+                }
+                frame.push(xr::Binding::new(
+                    &menu,
+                    path("/user/hand/left/input/view/click")?,
+                ));
+                suggest(profile, &frame, &mut suggested)?;
             }
             for p in both("trigger/value")? {
                 touch.push(xr::Binding::new(&trigger, p));

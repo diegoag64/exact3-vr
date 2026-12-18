@@ -519,6 +519,8 @@ impl Active {
             stream,
             gpu,
             preferred_hz,
+            #[cfg(windows)]
+            frame_profile,
             ..
         } = &mut self.host;
         let instance = session.instance();
@@ -527,7 +529,13 @@ impl Active {
             .meta_touch_controller_plus
             .as_ref()
             .map(|_| "/interaction_profiles/meta/touch_controller_plus");
-        let (mut actions, haptic) = controls::Controls::new(instance, session, plus)?;
+        let (mut actions, haptic) = controls::Controls::new(
+            instance,
+            session,
+            plus,
+            #[cfg(windows)]
+            *frame_profile,
+        )?;
         let mut recenters = Vec::new();
         let mut focus = Focus::new(notify);
         let mut events = xr::EventDataBuffer::new();
