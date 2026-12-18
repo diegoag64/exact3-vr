@@ -60,7 +60,37 @@ impl Buttons {
     }
 }
 
+// Accept light pulls on both Frame controls. Keep click bindings as a fallback.
+// Use hysteresis so a partial pull produces one edge even at the threshold.
+#[cfg(windows)]
+#[derive(Default)]
+struct FramePress(bool);
+
+#[cfg(windows)]
+impl FramePress {
+    fn sample(
+        &mut self,
+        frame: bool,
+        button: XrButton,
+        value: Option<f32>,
+        hand: &mut XrController,
+        observed: &mut u32,
+    ) {
+        self.0 = frame && value.is_some_and(|v| v >= if self.0 { 0.12 } else { 0.25 });
+        if frame && value.is_some() {
+            *observed |= button.bit();
+            if self.0 {
+                hand.buttons |= button.bit();
+            }
+        }
+    }
+}
+
 pub(crate) struct Controls {
+    #[cfg(windows)]
+    frame_controllers: Option<super::windows::FrameControllers>,
+    #[cfg(windows)]
+    frame_presses: [[FramePress; 2]; 2],
     buttons: Buttons,
     set: xr::ActionSet,
     /// `/user/hand/left`, `/user/hand/right`.
@@ -129,7 +159,7 @@ impl Controls {
         instance: &xr::Instance,
         session: &xr::Session<G>,
         touch_plus: Option<&'static str>,
-        #[cfg(windows)] frame_profile: Option<&'static str>,
+        #[cfg(windows)] frame_controllers: Option<super::windows::FrameControllers>,
     ) -> Result<(Self, xr::Action<xr::Haptic>), String> {
         let path = |text: &str| {
             instance
@@ -203,7 +233,7 @@ impl Controls {
                 touch.push(xr::Binding::new(&grip, p));
             }
             #[cfg(windows)]
-            if let Some(profile) = frame_profile {
+            if let Some(profiles) = &frame_controllers {
                 let mut frame = touch.clone();
                 for p in both("trigger/value")? {
                     frame.push(xr::Binding::new(&trigger, p));
@@ -223,27 +253,31 @@ impl Controls {
                         frame.push(xr::Binding::new(action, p));
                     }
                 }
-                // Match SteamVR's Touch remapping, including the three upper buttons.
-                for (action, left, right) in [
-                    (&primary, "dpad_down", "a"),
-                    (&secondary, "dpad_left", "x"),
-                    (&secondary, "dpad_up", "y"),
-                    (&secondary, "dpad_right", "b"),
-                ] {
+                frame.push(xr::Binding::new(
+                    &primary,
+                    path("/user/hand/left/input/dpad_down/click")?,
+                ));
+                frame.push(xr::Binding::new(
+                    &primary,
+                    path("/user/hand/right/input/a/click")?,
+                ));
+                for key in ["dpad_left", "dpad_up", "dpad_right"] {
                     frame.push(xr::Binding::new(
-                        action,
-                        path(&format!("/user/hand/left/input/{left}/click"))?,
+                        &secondary,
+                        path(&format!("/user/hand/left/input/{key}/click"))?,
                     ));
+                }
+                for key in profiles.secondary_buttons() {
                     frame.push(xr::Binding::new(
-                        action,
-                        path(&format!("/user/hand/right/input/{right}/click"))?,
+                        &secondary,
+                        path(&format!("/user/hand/right/input/{key}/click"))?,
                     ));
                 }
                 frame.push(xr::Binding::new(
                     &menu,
                     path("/user/hand/left/input/view/click")?,
                 ));
-                suggest(profile, &frame, &mut suggested)?;
+                suggest(super::windows::FRAME_PROFILE, &frame, &mut suggested)?;
             }
             for p in both("trigger/value")? {
                 touch.push(xr::Binding::new(&trigger, p));
@@ -394,6 +428,10 @@ impl Controls {
                 primary,
                 secondary,
                 menu,
+                #[cfg(windows)]
+                frame_controllers,
+                #[cfg(windows)]
+                frame_presses: Default::default(),
                 buttons: Buttons::default(),
                 tracked: XrInput::default(),
                 last_valid: [None; 2],
@@ -405,13 +443,17 @@ impl Controls {
 
     /// The runtime changed a hand's interaction profile: say which, once.
     pub(crate) fn profile_changed<G>(&self, instance: &xr::Instance, session: &xr::Session<G>) {
-        for (hand, name) in self.hands.iter().zip(["left", "right"]) {
+        for (i, name) in ["left", "right"].into_iter().enumerate() {
             let profile = session
-                .current_interaction_profile(*hand)
+                .current_interaction_profile(self.hands[i])
                 .ok()
                 .filter(|p| *p != xr::Path::NULL)
                 .and_then(|p| instance.path_to_string(p).ok())
                 .unwrap_or_else(|| "none".into());
+            #[cfg(windows)]
+            if let Some(frame) = &self.frame_controllers {
+                frame.update(i, &profile);
+            }
             log(false, &format!("controllers: {name} hand {profile}"));
         }
     }
@@ -453,6 +495,12 @@ impl Controls {
             }
             _ => input.head_tracked = false,
         }
+        #[cfg(windows)]
+        let frame = self
+            .frame_controllers
+            .as_ref()
+            .map(|f| f.active())
+            .unwrap_or_default();
         for (i, hand) in self.hands.iter().enumerate() {
             let slot = &mut input.hands[i];
             let poses = focused
@@ -466,11 +514,13 @@ impl Controls {
                     .state(session, *hand)
                     .ok()
                     .filter(|s| s.is_active && s.current_state.is_finite())
-                    .map_or(0.0, |s| s.current_state.clamp(0.0, 1.0))
+                    .map(|s| s.current_state.clamp(0.0, 1.0))
             };
             slot.active = poses;
-            slot.trigger = float(&self.trigger);
-            slot.squeeze = float(&self.squeeze);
+            let trigger = float(&self.trigger);
+            slot.trigger = trigger.unwrap_or_default();
+            let squeeze = float(&self.squeeze);
+            slot.squeeze = squeeze.unwrap_or_default();
             slot.stick = {
                 let [x, y] = self
                     .stick
@@ -507,6 +557,13 @@ impl Controls {
                         }
                     }
                 }
+            }
+            #[cfg(windows)]
+            for (press, (button, value)) in self.frame_presses[i]
+                .iter_mut()
+                .zip([(XrButton::Trigger, trigger), (XrButton::Squeeze, squeeze)])
+            {
+                press.sample(frame[i], button, value, slot, &mut observed);
             }
             let located = |space: &xr::Space| {
                 space

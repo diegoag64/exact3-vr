@@ -1,5 +1,46 @@
 use super::*;
 
+#[cfg(windows)]
+#[test]
+fn frame_normal_pull_releases_and_requires_rearming_after_focus_loss() {
+    let profiles = super::super::windows::FrameControllers::default();
+    let view = profiles.clone();
+    profiles.update(1, super::super::windows::FRAME_PROFILE);
+    assert_eq!(view.active(), [false, true]);
+    let mut trigger = FramePress::default();
+    let mut gate = ready();
+    let mut sample = |v: f32, focus_lost: bool| {
+        if focus_lost {
+            gate.interrupt();
+        }
+        let mut hand = XrController {
+            trigger: v,
+            buttons: 0,
+            ..held()
+        };
+        let mut observed = 0;
+        trigger.sample(
+            view.active()[1],
+            XrButton::Trigger,
+            Some(v),
+            &mut hand,
+            &mut observed,
+        );
+        gate.filter(1, &mut hand, observed);
+        hand.buttons & XrButton::Trigger.bit() != 0
+    };
+    assert!(!sample(0.2, false));
+    assert!(sample(0.25, false));
+    assert!(sample(0.15, false));
+    assert!(!sample(0.1, false));
+    assert!(!sample(0.6, true));
+    assert!(!sample(0.35, false));
+    assert!(!sample(0.0, false));
+    assert!(sample(0.5, false));
+    profiles.update(1, "/interaction_profiles/oculus/touch_controller");
+    assert!(!sample(0.8, false));
+}
+
 fn held() -> XrController {
     XrController {
         active: true,
@@ -92,4 +133,26 @@ fn a_short_gap_preserves_holds_but_focus_loss_cancels_both_hands() {
         gate.filter(i, &mut back, u32::MAX);
         assert_eq!(back.buttons, 0);
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn frame_soft_squeeze_is_independent_of_trigger_and_keeps_click_fallback() {
+    let mut press = FramePress::default();
+    let mut sample = |frame, value, click| {
+        let mut hand = XrController {
+            buttons: if click { XrButton::Squeeze.bit() } else { 0 },
+            ..held()
+        };
+        let mut observed = hand.buttons;
+        press.sample(frame, XrButton::Squeeze, value, &mut hand, &mut observed);
+        (hand.buttons, observed)
+    };
+    let grip = XrButton::Squeeze.bit();
+    assert_eq!(sample(true, Some(0.20), false), (0, grip));
+    assert_eq!(sample(true, Some(0.25), false), (grip, grip));
+    assert_eq!(sample(true, Some(0.15), false), (grip, grip));
+    assert_eq!(sample(true, Some(0.10), false), (0, grip));
+    assert_eq!(sample(true, None, true), (grip, grip));
+    assert_eq!(sample(false, Some(0.80), false), (0, 0));
 }

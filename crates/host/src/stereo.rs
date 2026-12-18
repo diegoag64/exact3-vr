@@ -520,7 +520,7 @@ impl Active {
             gpu,
             preferred_hz,
             #[cfg(windows)]
-            frame_profile,
+            frame_controllers,
             ..
         } = &mut self.host;
         let instance = session.instance();
@@ -534,7 +534,7 @@ impl Active {
             session,
             plus,
             #[cfg(windows)]
-            *frame_profile,
+            frame_controllers.clone(),
         )?;
         let mut recenters = Vec::new();
         let mut focus = Focus::new(notify);

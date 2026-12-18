@@ -162,7 +162,7 @@ unsafe impl VulkanProvider for Runtime<'_> {
 /// The queue and all OpenXR calls stay on the owning thread.
 pub struct Headset {
     #[cfg(windows)]
-    frame_profile: Option<&'static str>,
+    frame_controllers: Option<windows::FrameControllers>,
     validation: bool,
     floor: bool,
     system: xr::SystemId,
@@ -246,7 +246,7 @@ impl Headset {
         Ok(Self {
             validation,
             #[cfg(windows)]
-            frame_profile: None,
+            frame_controllers: None,
             floor: false,
             session,
             system,
