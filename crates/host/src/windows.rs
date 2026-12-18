@@ -11,6 +11,7 @@ pub(super) const FRAME_PROFILE: &str = "/interaction_profiles/valve/frame_contro
 pub struct FrameControllers {
     hands: std::sync::Arc<[std::sync::atomic::AtomicBool; 2]>,
     x_only: bool,
+    pub(super) separate_dpad: bool,
 }
 
 impl FrameControllers {
@@ -42,6 +43,15 @@ impl Headset {
     pub fn use_frame_x_for_secondary(&mut self) {
         if let Some(frame) = &mut self.frame_controllers {
             frame.x_only = true;
+        }
+    }
+
+    /// Before starting the stereo loop, request four independent left Frame
+    /// D-pad buttons instead of grouping them into Primary and Secondary.
+    /// View remains Menu. Other profiles keep their normal bindings.
+    pub fn use_frame_dpad(&mut self) {
+        if let Some(frame) = &mut self.frame_controllers {
+            frame.separate_dpad = true;
         }
     }
 

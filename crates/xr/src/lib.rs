@@ -53,16 +53,25 @@ pub enum XrButton {
     Menu,
     /// The thumbstick pressed in.
     Stick,
+    /// Independent directions on a directional pad, when enabled.
+    DpadUp,
+    DpadDown,
+    DpadLeft,
+    DpadRight,
 }
 impl XrButton {
     /// Every button, in bit order.
-    pub const ALL: [XrButton; 6] = [
+    pub const ALL: [XrButton; 10] = [
         Self::Trigger,
         Self::Squeeze,
         Self::Primary,
         Self::Secondary,
         Self::Menu,
         Self::Stick,
+        Self::DpadUp,
+        Self::DpadDown,
+        Self::DpadLeft,
+        Self::DpadRight,
     ];
     /// Its bit in [`XrController::buttons`].
     pub fn bit(self) -> u32 {

@@ -109,6 +109,8 @@ pub(crate) struct Controls {
     primary: xr::Action<bool>,
     secondary: xr::Action<bool>,
     menu: xr::Action<bool>,
+    #[cfg(windows)]
+    dpad: Vec<(xr::Action<bool>, XrButton)>,
     /// What the tracked devices last read (poses hold while untracked).
     tracked: XrInput,
     last_valid: [Option<i64>; 2],
@@ -191,6 +193,8 @@ impl Controls {
 
         // Each profile's bindings; a runtime that refuses one keeps the other.
         let mut suggested = Vec::new();
+        #[cfg(windows)]
+        let mut dpad = Vec::new();
         {
             let both = |suffix: &str| -> Result<[xr::Path; 2], String> {
                 Ok([
@@ -253,20 +257,37 @@ impl Controls {
                         frame.push(xr::Binding::new(action, p));
                     }
                 }
-                frame.push(xr::Binding::new(
-                    &primary,
-                    path("/user/hand/left/input/dpad_down/click")?,
-                ));
+                let directions = [
+                    ("dpad_up", "D-pad up", XrButton::DpadUp),
+                    ("dpad_down", "D-pad down", XrButton::DpadDown),
+                    ("dpad_left", "D-pad left", XrButton::DpadLeft),
+                    ("dpad_right", "D-pad right", XrButton::DpadRight),
+                ];
+                if profiles.separate_dpad {
+                    for (key, name, button) in directions {
+                        let action = set
+                            .create_action::<bool>(key, name, &hands[..1])
+                            .map_err(|e| format!("action {key}: {e}"))?;
+                        dpad.push((action, button));
+                    }
+                }
+                for (i, (key, _, button)) in directions.into_iter().enumerate() {
+                    let action = if profiles.separate_dpad {
+                        &dpad[i].0
+                    } else if button == XrButton::DpadDown {
+                        &primary
+                    } else {
+                        &secondary
+                    };
+                    frame.push(xr::Binding::new(
+                        action,
+                        path(&format!("/user/hand/left/input/{key}/click"))?,
+                    ));
+                }
                 frame.push(xr::Binding::new(
                     &primary,
                     path("/user/hand/right/input/a/click")?,
                 ));
-                for key in ["dpad_left", "dpad_up", "dpad_right"] {
-                    frame.push(xr::Binding::new(
-                        &secondary,
-                        path(&format!("/user/hand/left/input/{key}/click"))?,
-                    ));
-                }
                 for key in profiles.secondary_buttons() {
                     frame.push(xr::Binding::new(
                         &secondary,
@@ -429,6 +450,8 @@ impl Controls {
                 secondary,
                 menu,
                 #[cfg(windows)]
+                dpad,
+                #[cfg(windows)]
                 frame_controllers,
                 #[cfg(windows)]
                 frame_presses: Default::default(),
@@ -541,14 +564,22 @@ impl Controls {
             };
             let mut observed = 0;
             slot.buttons = 0;
-            for (action, bit) in [
+            let actions = [
                 (&self.trigger_down, XrButton::Trigger.bit()),
                 (&self.squeeze_down, XrButton::Squeeze.bit()),
                 (&self.primary, XrButton::Primary.bit()),
                 (&self.secondary, XrButton::Secondary.bit()),
                 (&self.menu, XrButton::Menu.bit()),
                 (&self.stick_down, XrButton::Stick.bit()),
-            ] {
+            ];
+            #[cfg(windows)]
+            let actions = actions.into_iter().chain(
+                self.dpad
+                    .iter()
+                    .filter(|_| i == 0)
+                    .map(|(action, key)| (action, key.bit())),
+            );
+            for (action, bit) in actions {
                 if let Ok(state) = action.state(session, *hand) {
                     if state.is_active {
                         observed |= bit;
@@ -635,6 +666,37 @@ mod recovery;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dpad_directions_are_independent_and_rearm_after_focus_loss() {
+        let mut buttons = Buttons::default();
+        let mut input = XrInput::default();
+        let hand = &mut input.hands[0];
+        hand.active = true;
+        hand.tracked = true;
+        let mut known = 0x3f;
+        for key in [
+            XrButton::DpadUp,
+            XrButton::DpadDown,
+            XrButton::DpadLeft,
+            XrButton::DpadRight,
+        ] {
+            let bit = key.bit();
+            assert_eq!(known & bit, 0);
+            known |= bit;
+            buttons.filter(0, hand, bit);
+            hand.buttons = bit;
+            buttons.filter(0, hand, bit);
+            assert_eq!(hand.buttons, bit);
+            buttons.interrupt();
+            buttons.filter(0, hand, bit);
+            assert_eq!(hand.buttons, 0);
+        }
+        assert_eq!(
+            known,
+            XrButton::ALL.iter().fold(0, |bits, key| bits | key.bit())
+        );
+    }
+
     #[test]
     fn drop_invalid_pose_samples() {
         let mut p = xr::Posef::IDENTITY;
