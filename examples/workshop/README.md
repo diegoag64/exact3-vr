@@ -27,6 +27,31 @@ also receives a pulse request. Outside both pads the cube stays where released, 
 | Tracked development APK, build only | `bun tools/workshop.mjs quest` |
 | Separate scripted APK, build only | `bun tools/workshop.mjs quest-check` |
 
+### Steam Frame on Windows
+
+Pair the Frame with the PC, start streaming and make SteamVR the active
+OpenXR runtime. From the repository root run `bun tools/vr.mjs doctor pcvr`,
+then `bun tools/workshop.mjs pcvr` for a tracked session. The scripted
+`pcvr-check` launcher requires a Quest and Virtual Desktop.
+
+Check the terminal for `controllers: left hand` and `controllers: right hand`.
+Both should report `/interaction_profiles/valve/frame_controller_valve` when
+SteamVR selects the native profile. The earlier `actions attached` line lists
+accepted suggestions only. If SteamVR lacks `XR_VALVE_frame_controller_interaction`
+or rejects the profile, it can still remap the existing Touch bindings.
+
+With each hand, squeeze to grab the striped cube, release it over a pad,
+then aim at RESET and pull the trigger. Check the pulse and tone. Open the
+SteamVR dashboard while holding the cube and check that you can grab it
+again after returning.
+
+The [Frame bindings](https://partner.steamgames.com/doc/steamhardware/steamframe/input)
+use left D-pad down and right A for Primary. The other three directions
+and X, Y and B provide Secondary. Left View opens the game menu in apps
+that use Menu. Workshop only needs grip and trigger.
+
+### Quest
+
 For the normal APK use target/quest-vulkan/game.apk. For automatic hardware
 qualification first read [the unworn procedure](../../docs/qualification.md).
 Only with the device confirmed **unworn, stationary and in Home**, set

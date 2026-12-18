@@ -40,10 +40,10 @@ impl XrHand {
 /// left hand's X and Y.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Data)]
 pub enum XrButton {
-    /// The index trigger, past the runtime's press threshold.
+    /// The index trigger, past the controller profile's press threshold.
     #[default]
     Trigger,
-    /// The grip (squeeze) button, past the runtime's press threshold.
+    /// The grip (squeeze) button, past the controller profile's press threshold.
     Squeeze,
     /// A (right) or X (left).
     Primary,
