@@ -50,9 +50,22 @@ export function bakeBundle(p,target) {
   return bundle;
 }
 
+// macOS has no Vulkan executor. Bake the SDK block shader for Metal beside
+// the simulator instead. Other shaders still need Windows.
+export function bakeMetal(p,target) {
+  const {package:pkg,example,fromSdk}=p.shader;
+  if (!fromSdk || pkg!=="exact-game-quest-vulkan" || example!=="vk_bake")
+    throw Error("The macOS simulator supports projects that use the SDK block shader. Use Windows x64 for "+p.title);
+  const bundle=join(target,"debug",p.shader.bundle.replace(/\.vk$/,".metal"));
+  mkdirSync(join(target,"debug"),{recursive:true});
+  run("cargo","run",...cargo(target),"--manifest-path",join(sdk,"Cargo.toml"),
+    "-p",pkg,"--example","metal_bake","--",bundle);
+  return bundle;
+}
+
 export function buildDesktop(p,target) {
   run("cargo","build",...cargo(target),"-p",p.package,"--bin",p.bin);
-  return join(target,"debug",p.bin+".exe");
+  return join(target,"debug",p.bin+(process.platform==="win32"?".exe":""));
 }
 
 export function packageQuest(p,bundle,scripted,performanceLog=false) {
@@ -96,13 +109,21 @@ export async function runProject(p,mode,args) {
   if (scripted && unworn && !process.env.EXACT_XR_VALIDATION_LAYER) throw Error("Set EXACT_XR_VALIDATION_LAYER");
   const target=resolve(mode==="check" && process.env.CARGO_TARGET_DIR || "target");
   if ((scripted || desktop) && p.qualification.timedPairs) testHz(process.env.EXACT_XR_TEST_HZ);
+  if (process.platform==="darwin" && ["sim","check"].includes(mode)) {
+    validateProject(p);
+    bakeMetal(p,target);
+    const exe=buildDesktop(p,target);
+    if (mode==="check") withTemporaryDirectory(target,"replay-",dir=>replayProject(p,exe,dir));
+    else run(exe,"--sim",...args);
+    return;
+  }
   const bundle=bakeProject(p,target);
   if (mode==="quest" || scripted) {
     const probe=await packageQuest(p,bundle,scripted);
     if (unworn) qualifyProject(p,target,probe);
     return;
   }
-  if (process.platform!=="win32") throw Error("Use Windows x64 for desktop rendering");
+  if (process.platform!=="win32") throw Error("Use Windows x64 for PC VR. macOS supports sim, check and Quest builds");
   process.env.EXACT_VK_SCRIPTED="0";
   const exe=buildDesktop(p,target);
   if (mode==="check") withTemporaryDirectory(target,"replay-",dir=>replayProject(p,exe,dir));

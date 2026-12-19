@@ -7,7 +7,7 @@ use Command::*;
 #[derive(Clone, Copy)]
 pub enum Output {
     Shared,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     Readback,
 }
 const MAX_BYTES: u64 = 512 * 36 * 24;
@@ -120,7 +120,7 @@ fn frame(
     let sampled = attachment | TextureUsage::TEXTURE_BINDING;
     let (format, usage, samples) = match output {
         Output::Shared => (Format::Rgba8UnormSrgb, sampled, SampleCount::One),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         Output::Readback => (
             Format::Rgba8UnormSrgb,
             sampled | TextureUsage::COPY_SRC,
@@ -198,7 +198,7 @@ fn frame(
         ]);
     }
     commands.push(EndRenderPass);
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if matches!(output, Output::Readback) {
         commands.push(ReadTexture {
             texture: h(color),

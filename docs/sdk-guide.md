@@ -1,8 +1,8 @@
 # Exact3 VR SDK guide
 
-[Headset support and quick start](../README.md) · [Commands](#local-commands) · [Integration](#start-a-game) · [Simulator](#windows-desktop-simulator) · [Panels](#optional-compositor-panels)
+[Headset support and quick start](../README.md) · [Commands](#local-commands) · [Integration](#start-a-game) · [Simulator](#desktop-simulator) · [Panels](#optional-compositor-panels)
 
-An experimental OpenXR host for Exact3 games on standalone Quest 3 and Windows x64. Cargo fetches [unmodified Exact3](https://github.com/expo/exact/commit/18ad61937b02bde47442f2dad61a6fdd8405fb93) directly. You can build this workspace without a sibling engine checkout or a game repository.
+An experimental OpenXR host for Exact3 games on standalone Quest 3 and Windows x64. The desktop simulator also runs on macOS. Cargo fetches [unmodified Exact3](https://github.com/expo/exact/commit/18ad61937b02bde47442f2dad61a6fdd8405fb93) directly. You can build this workspace without a sibling engine checkout or a game repository.
 
 The [tracking room](../crates/host/examples/tracking) feeds head and controller samples through an Exact3 simulation and renders two views of the same tick. The pictures below are Windows Vulkan readbacks with synthetic poses.
 
@@ -35,6 +35,13 @@ bun tools/vr.mjs sim
 
 On Windows x64, check runs the workspace suite, offscreen tracking room,
 Workshop and Studio replay, and the native stereo projection checks. The simulator does not need OpenXR.
+On macOS, check runs the workspace suite and Workshop replay. The macOS
+simulator renders through Exact3's Metal executor, so `doctor desktop` checks
+for Xcode's Metal compiler instead of Vulkan and spirv-val. It supports
+projects that use the SDK block shader, such as Workshop and new starters.
+Studio, the tracking room and the native stereo checks still need Windows.
+macOS has no OpenXR runtime, so PC VR stays on Windows. Quest builds work
+from a Mac.
 Use `doctor pcvr` before `pcvr` and `doctor quest` before `quest`. The latter
 builds the tracked APK only. See [Workshop](../examples/workshop) for controls
 and [qualification](./qualification.md) before any unworn run.
@@ -44,6 +51,8 @@ tools and manifests. Use the offscreen or device checks to prove the driver.
 Set SPIRV_VAL to the validator, or use PATH or VULKAN_SDK. For Android set
 ANDROID_HOME or ANDROID_SDK_ROOT, JAVA_HOME and optionally ANDROID_NDK_HOME.
 The launcher can discover a side-by-side NDK and the Windows user SDK.
+On macOS it also finds the Android Studio or Homebrew SDK and a JDK from
+Android Studio, `/usr/libexec/java_home` or Homebrew.
 It never changes system settings. Project-only paths can go in an ignored
 .env file. Keep signing and device information out of source control.
 
@@ -139,7 +148,7 @@ The host uses upstream runtime-directed creation and borrowed presentation for t
 
 [MIT license](../LICENSE). The extracted code retains the original Exact3 copyright notice.
 
-## Windows desktop simulator
+## Desktop simulator
 
 Enable the host's optional `simulator` feature and implement
 [Application](../crates/host/src/simulator/mod.rs). The game supplies an RGBA
@@ -150,6 +159,8 @@ slice of arguments. No runtime or headset is needed.
   Use WASD and Q/E to move, right drag to turn, Z/X to roll, F/J to trigger,
   G/H to squeeze, arrow keys to walk and M for menu. B toggles guides, P pauses,
   N steps, T slows time, R recenters, F5/F9 save and restore a pose, F12 saves a PNG.
+- On macOS, Control-click also turns, like a right drag. Use Fn with
+  F5, F9 and F12 if the function keys control the system.
 - `--script scene.xr --save view.png --record local.xrt` runs fixed 90 Hz
   updates. Commands include `right at 0.2 1.2 -0.3`, `right aim 0 1.4 -1`,
   `right trigger on`, `step 1`, `focus off`, `focus on` and `expect room`.

@@ -1,24 +1,25 @@
 #![deny(unsafe_op_in_unsafe_fn)]
-#[cfg(any(windows, target_os = "android", test))]
+#[cfg(any(windows, target_os = "android", target_os = "macos", test))]
 mod audio;
-#[cfg(any(windows, target_os = "android", test))]
+#[cfg(any(windows, target_os = "android", target_os = "macos", test))]
 mod game;
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "macos"))]
 mod scene;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod simulator;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub use simulator::desktop;
 
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "macos"))]
 use {
-    exact_game_quest_vulkan::{self as host, Headset},
-    exact_game_xr::XrHand,
+    exact_game_quest_vulkan as host,
     exact_gpu_device::ShaderKey,
     exact_vr_blocks::{frames, Output},
     std::sync::{atomic::Ordering::Relaxed, Arc},
 };
 #[cfg(any(windows, target_os = "android"))]
+use {exact_game_quest_vulkan::Headset, exact_game_xr::XrHand};
+#[cfg(any(windows, target_os = "android", target_os = "macos"))]
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 #[cfg(any(windows, target_os = "android"))]

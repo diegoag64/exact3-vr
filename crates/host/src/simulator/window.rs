@@ -1,12 +1,12 @@
-use super::{Image, Result};
+use super::{Image, Keyboard, Result};
 use std::ptr::{null, null_mut};
 use windows_sys::{
     core::w,
     Win32::{
-        Foundation::{HWND, RECT},
+        Foundation::{HWND, POINT, RECT},
         Graphics::Gdi::*,
         System::LibraryLoader::GetModuleHandleW,
-        UI::WindowsAndMessaging::*,
+        UI::{Input::KeyboardAndMouse::GetKeyState, WindowsAndMessaging::*},
     },
 };
 
@@ -67,7 +67,34 @@ impl Window {
         // SAFETY: compare handles without dereferencing them.
         unsafe { GetForegroundWindow() == self.0 }
     }
-    pub fn present(&self, mut image: Image) -> Result<()> {
+    /// Sample this window's keyboard and cursor state while it has focus.
+    pub fn sample(&self) -> Option<Keyboard> {
+        if !self.active() {
+            return None;
+        }
+        let mut keys = [false; 128];
+        for (i, v) in keys.iter_mut().enumerate() {
+            // SAFETY: reads this thread's key state without side effects.
+            *v = unsafe { GetKeyState(i as i32) } < 0;
+        }
+        let mut pt = POINT::default();
+        // SAFETY: pt lives until the call returns.
+        unsafe {
+            GetCursorPos(&mut pt);
+        }
+        Some(Keyboard {
+            keys,
+            cursor: [pt.x.into(), pt.y.into()],
+        })
+    }
+    pub fn set_title(&self, title: &str) {
+        let wide: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
+        // SAFETY: null-terminated title lives through the call.
+        unsafe {
+            SetWindowTextW(self.0, wide.as_ptr());
+        }
+    }
+    pub fn present(&mut self, mut image: Image) -> Result<()> {
         image.check()?;
         for pixel in image.rgba.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
@@ -122,7 +149,7 @@ impl Window {
         }
         Ok(())
     }
-    pub(super) fn closed(&self) -> bool {
+    pub(super) fn closed(&mut self) -> bool {
         // SAFETY: only service messages for our own window on this thread.
         unsafe {
             let mut msg = MSG::default();
@@ -155,7 +182,7 @@ impl Drop for Window {
 
 #[test]
 fn system_close_ends_the_loop_without_a_queued_close() -> Result<()> {
-    let window = Window::create(0)?;
+    let mut window = Window::create(0)?;
     assert!(!window.closed());
     // SAFETY: this thread owns the hidden test window. Ask the window
     // procedure to handle the same system command as the title bar.

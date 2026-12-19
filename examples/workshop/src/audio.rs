@@ -1,6 +1,6 @@
 //! A short decaying chime. The game thread only publishes a trigger.
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "macos"))]
 use std::sync::Arc;
 #[derive(Default)]
 pub struct Bell {
@@ -37,7 +37,7 @@ impl Bell {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn open(bell: Arc<Bell>) -> super::Result<cpal::Stream> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let device = cpal::default_host()

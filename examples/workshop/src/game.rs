@@ -156,7 +156,7 @@ impl Session {
     pub fn board(&self) -> Board {
         *self.sim.world().resource::<Board>()
     }
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, target_os = "macos", test))]
     pub fn scene(&self) -> &'static str {
         match self.board().scene {
             1 => "held",
@@ -180,6 +180,7 @@ impl Session {
 }
 
 // Stationary head, grab, lift, release, then press the reset panel.
+#[cfg(any(windows, target_os = "android", test))]
 pub fn sample(n: usize) -> XrInput {
     let mut input = XrInput {
         head_tracked: true,

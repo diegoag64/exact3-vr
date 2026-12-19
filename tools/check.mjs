@@ -20,7 +20,7 @@ function tree(manifest, flags = []) {
 
 run(["cargo", "fmt", "--all", "--check"]);
 run(["cargo", "fmt", "--manifest-path", starter, "--check"]);
-const simulator = process.platform === "win32" ? ["--features", "exact-game-quest-vulkan/simulator"] : [];
+const simulator = ["win32", "darwin"].includes(process.platform) ? ["--features", "exact-game-quest-vulkan/simulator"] : [];
 run(["cargo", "clippy", "--locked", "--workspace", ...simulator, "--all-targets", "-j4", "--", "-D", "warnings"]);
 run(["cargo", "test", "--locked", "--workspace", ...simulator, "--all-targets", "-j4"]);
 run(["bun", "test", "./tools", "./examples/native-3d/report.test.mjs"]);

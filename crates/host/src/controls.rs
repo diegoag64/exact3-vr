@@ -1,34 +1,11 @@
 //! OpenXR action set for Touch, desktop and Khronos simple controllers.
 use super::log;
+pub(crate) use crate::buttons::Buttons;
 use exact_game_core::math::{Quat, Vec2, Vec3};
 use exact_game_xr::{XrButton, XrController, XrInput, XrPose};
 use openxr as xr;
-// Synthetic releases during tracking or focus loss cannot rearm a press.
-// Require an observed up sample per button, independently for each hand.
-pub(crate) struct Buttons([u32; 2]);
-
-impl Default for Buttons {
-    fn default() -> Self {
-        // A session can enter FOCUSED before its first action sample.
-        Self([u32::MAX; 2])
-    }
-}
 
 impl Buttons {
-    pub(crate) fn interrupt(&mut self) {
-        *self = Self::default();
-    }
-
-    pub(crate) fn filter(&mut self, i: usize, hand: &mut XrController, observed: u32) {
-        let valid = if hand.active && hand.tracked {
-            observed
-        } else {
-            0
-        };
-        self.0[i] = (self.0[i] & hand.buttons) | !valid;
-        self.mask(i, hand);
-    }
-
     fn gap(
         &mut self,
         i: usize,
@@ -47,16 +24,6 @@ impl Buttons {
             self.0[i] = u32::MAX;
         }
         self.mask(i, hand);
-    }
-
-    fn mask(&self, i: usize, hand: &mut XrController) {
-        hand.buttons &= !self.0[i];
-        if self.0[i] & XrButton::Trigger.bit() != 0 {
-            hand.trigger = 0.;
-        }
-        if self.0[i] & XrButton::Squeeze.bit() != 0 {
-            hand.squeeze = 0.;
-        }
     }
 }
 
