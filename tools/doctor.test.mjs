@@ -45,7 +45,8 @@ test("find the Android Studio SDK and its newest NDK on a Mac",()=>{
     const found = discover({},"darwin",home);
     expect(found.ANDROID_HOME).toBe(sdk);
     expect(found.ANDROID_NDK_HOME).toBe(join(sdk,"ndk","28.2.13676358"));
-    expect(discover({ANDROID_HOME:"/explicit"},"darwin",home).ANDROID_HOME).toBe("/explicit");
+    const explicit = join(home,"explicit");
+    expect(discover({ANDROID_HOME:explicit},"darwin",home).ANDROID_HOME).toBe(explicit);
     expect(discover({},"linux",home).ANDROID_HOME).toBeUndefined();
   } finally {rmSync(home,{recursive:true,force:true});}
 });

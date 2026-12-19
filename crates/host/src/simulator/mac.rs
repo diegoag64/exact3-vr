@@ -202,7 +202,10 @@ impl ApplicationHandler for State {
                     }
                 }
             }
+            // Match the Windows turn rate on Retina displays by using points.
             WindowEvent::CursorMoved { position, .. } => {
+                let scale = self.window.as_ref().map_or(1., |(w, _)| w.scale_factor());
+                let position = position.to_logical::<f64>(scale);
                 self.cursor = [position.x, position.y];
             }
             WindowEvent::MouseInput { state, button, .. } => {
