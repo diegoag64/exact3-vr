@@ -41,20 +41,38 @@ function output(...cmd) {
   return "";
 }
 
+const folder = path => statSync(path,{throwIfNoEntry:false})?.isDirectory();
+const first = paths => paths.find(folder);
+
+// Android Studio and Homebrew install locations on a Mac.
+function macAndroid(home) {
+  return first([join(home,"Library/Android/sdk"),
+    "/opt/homebrew/share/android-commandlinetools","/usr/local/share/android-commandlinetools"]);
+}
+function macJava() {
+  const registered = output("/usr/libexec/java_home");
+  return first(["/Applications/Android Studio.app/Contents/jbr/Contents/Home",
+    ...(registered ? [registered] : []),
+    ...["openjdk@17","openjdk"].map(name=>"/opt/homebrew/opt/"+name+"/libexec/openjdk.jdk/Contents/Home")]);
+}
+
 // Return overrides for this process and its children. Respect explicit paths.
-export function discover(env = process.env) {
+export function discover(env = process.env, platform = process.platform, home = homedir()) {
   const found = {};
+  const mac = platform === "darwin";
   const validator = env.SPIRV_VAL || Bun.which("spirv-val") ||
     (env.VULKAN_SDK && join(env.VULKAN_SDK,"Bin",binary("spirv-val")));
   if (validator) found.SPIRV_VAL = Bun.which(validator) || resolve(validator);
   const sdk = env.ANDROID_HOME || env.ANDROID_SDK_ROOT ||
-    (windows && env.LOCALAPPDATA && join(env.LOCALAPPDATA,"Android","Sdk"));
+    (windows && env.LOCALAPPDATA && join(env.LOCALAPPDATA,"Android","Sdk")) ||
+    (mac && macAndroid(home));
   if (sdk) {
     found.ANDROID_HOME = resolve(sdk);
     const ndk = env.ANDROID_NDK_HOME || newest(join(sdk,"ndk"),/^\d+(\.\d+)+$/);
     if (ndk) found.ANDROID_NDK_HOME = resolve(ndk);
   }
-  const java = env.JAVA_HOME || (env.ANDROID_STUDIO_HOME && join(env.ANDROID_STUDIO_HOME,"jbr"));
+  const java = env.JAVA_HOME || (env.ANDROID_STUDIO_HOME && join(env.ANDROID_STUDIO_HOME,"jbr")) ||
+    (mac && macJava());
   if (java) found.JAVA_HOME = resolve(java);
   return found;
 }
@@ -70,8 +88,12 @@ export function doctor(mode, manifests) {
   };
   console.log("Pinned sources", pins(manifests));
   check("Cargo and rustc",Bun.which("cargo") && Bun.which("rustc"),"Install the Rust toolchain with rustup");
-  const validator=env.SPIRV_VAL && output(env.SPIRV_VAL,"--version").split("\n")[0];
-  check(validator || "spirv-val",validator?.includes("v2025.1 "),"Set SPIRV_VAL to SPIRV-Tools v2025.1");
+  // The macOS simulator bakes for Metal. Only Vulkan bundles need spirv-val.
+  const mac = process.platform === "darwin";
+  if (!(mac && mode === "desktop")) {
+    const validator=env.SPIRV_VAL && output(env.SPIRV_VAL,"--version").split("\n")[0];
+    check(validator || "spirv-val",validator?.includes("v2025.1 "),"Set SPIRV_VAL to SPIRV-Tools v2025.1");
+  }
   if (mode === "quest") {
     const sdk=env.ANDROID_HOME, ndk=env.ANDROID_NDK_HOME, jdk=env.JAVA_HOME;
     check("Rust Android target",output("rustup","target","list","--installed").includes("aarch64-linux-android"),
@@ -87,8 +109,11 @@ export function doctor(mode, manifests) {
     check("Debug signing key",file(join(homedir(),".android/debug.keystore")),"Create your Android debug keystore");
     if (env.EXACT_XR_VALIDATION_LAYER) check("Arm64 validation library",file(env.EXACT_XR_VALIDATION_LAYER),"Check EXACT_XR_VALIDATION_LAYER");
     else console.log("For validation runs also set EXACT_XR_VALIDATION_LAYER.");
+  } else if (mac && mode === "desktop") {
+    check("Metal compiler",output("xcrun","-f","metal"),"Install Xcode, then run xcodebuild -downloadComponent MetalToolchain");
   } else {
-    check("Windows x64",windows && process.arch==="x64","Use x64 Windows for the simulator and PCVR");
+    check("Windows x64",windows && process.arch==="x64",
+      mac ? "PC VR needs Windows. macOS has no OpenXR runtime" : "Use x64 Windows for the simulator and PCVR");
     check("Vulkan loader",windows && env.SystemRoot && file(join(env.SystemRoot,"System32/vulkan-1.dll")),"Install a Vulkan graphics driver");
     if (mode==="pcvr") {
       const runtime=output("reg.exe","query","HKLM\\SOFTWARE\\Khronos\\OpenXR\\1","/v","ActiveRuntime","/reg:64")

@@ -37,6 +37,19 @@ test("check all Exact3 revisions across consumer and host manifests",()=>{
   } finally {rmSync(root,{recursive:true,force:true});}
 });
 
+test("find the Android Studio SDK and its newest NDK on a Mac",()=>{
+  const home = mkdtempSync(join(tmpdir(),"vr-mac-"));
+  try {
+    const sdk = join(home,"Library/Android/sdk");
+    for (const ndk of ["27.2.12479018","28.2.13676358"]) mkdirSync(join(sdk,"ndk",ndk),{recursive:true});
+    const found = discover({},"darwin",home);
+    expect(found.ANDROID_HOME).toBe(sdk);
+    expect(found.ANDROID_NDK_HOME).toBe(join(sdk,"ndk","28.2.13676358"));
+    expect(discover({ANDROID_HOME:"/explicit"},"darwin",home).ANDROID_HOME).toBe("/explicit");
+    expect(discover({},"linux",home).ANDROID_HOME).toBeUndefined();
+  } finally {rmSync(home,{recursive:true,force:true});}
+});
+
 test("only accept exact handoff and automation arguments",()=>{
   const {accept}=handoff("handoff.mjs");
   expect(accept(["123","check"])).toBe(true);

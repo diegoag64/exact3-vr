@@ -16,8 +16,15 @@ openxr = { version = "0.22", default-features = false, features = ["loaded"] }
 [target.'cfg(target_os = "android")'.dependencies]
 jni-sys = "0.3"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+exact-game-core.workspace = true
+exact-game-xr.workspace = true
+png = { version = "0.18", optional = true }
+softbuffer = { version = "0.4", optional = true, default-features = false }
+winit = { version = "0.30", optional = true, default-features = false, features = ["rwh_06"] }
+
 [features]
-simulator = ["dep:windows-sys", "dep:png"]
+simulator = ["dep:windows-sys", "dep:png", "dep:softbuffer", "dep:winit"]
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", optional = true, features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }

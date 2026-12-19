@@ -6,12 +6,13 @@ checkout. Keep hello-vr for the smallest optional dependency example.
 ![Windows Vulkan simulator with the striped cube on the right pad](../../docs/workshop.png)
 
 From the repository root with the [build prerequisites](../../README.md)
-installed, run `bun tools/workshop.mjs check` on Windows x64. This bakes
+installed, run `bun tools/workshop.mjs check` on Windows x64 or macOS. This bakes
 the shared box shader, grabs the cube, interrupts focus, re-grabs it,
 moves it across the table, releases it and uses the reset sign. The
 simulator records private input under target, checks state
 on every replayed frame and compares the two final PNGs. No headset,
-OpenXR runtime or audio device is needed for this check.
+OpenXR runtime or audio device is needed for this check. macOS bakes the
+shader for Metal and draws through Exact3's Metal executor.
 
 Run `bun tools/workshop.mjs sim` for the interactive simulator. The room
 anchors at first tracking. Select hand 3 (right), move it near the striped
@@ -70,5 +71,5 @@ or pulse. Release the grip before grabbing again.
 [scene.rs](src/scene.rs) draws the corresponding world-space panel and
 objects. Adjust [play.xr](play.xr) and the hostless tests together. Inspect
 a changed digest before updating the device assertion in [lib.rs](src/lib.rs).
-[audio.rs](src/audio.rs) sends a small chime through Windows audio or Android
-AAudio. The sample owns its audio dependencies and rendering policy.
+[audio.rs](src/audio.rs) sends a small chime through Windows or macOS audio, or
+Android AAudio. The sample owns its audio dependencies and rendering policy.

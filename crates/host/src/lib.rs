@@ -1,25 +1,41 @@
 //! Opt-in OpenXR graphics binding for Exact's Vulkan executor.
+//! macOS has no OpenXR runtime. There the crate provides only the desktop
+//! simulator and the eye camera math it shares with the headset path.
 #![deny(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn)]
-#![cfg(any(target_os = "android", target_os = "linux", windows))]
+#![cfg(any(
+    target_os = "android",
+    target_os = "linux",
+    target_os = "macos",
+    windows
+))]
 
+#[cfg(not(target_os = "macos"))]
 use ash::vk::{self, Handle};
+#[cfg(not(target_os = "macos"))]
 use exact_gpu_device::Capabilities;
+#[cfg(not(target_os = "macos"))]
 use exact_gpu_vulkan::{VulkanDevice, VulkanProvider};
+#[cfg(not(target_os = "macos"))]
 use openxr as xr;
 
 pub use exact_game_xr as input;
 /// Reuse the exact command types selected by this host.
+#[cfg(not(target_os = "macos"))]
 pub use exact_gpu_device as gpu;
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
 pub mod windows;
 
-#[cfg(all(windows, feature = "simulator"))]
+#[cfg(all(any(windows, target_os = "macos"), feature = "simulator"))]
 pub mod simulator;
 
+#[cfg(any(not(target_os = "macos"), feature = "simulator"))]
+mod buttons;
+#[cfg(not(target_os = "macos"))]
 mod controls;
+#[cfg(not(target_os = "macos"))]
 mod pulse;
 
 #[cfg(target_os = "android")]
@@ -38,12 +54,17 @@ mod capture;
 pub use capture::Capture;
 
 mod camera;
+#[cfg(not(target_os = "macos"))]
 mod refresh;
+#[cfg(not(target_os = "macos"))]
 pub use refresh::TestRefresh;
+#[cfg(not(target_os = "macos"))]
 mod stereo;
 pub use camera::EyeCamera;
+#[cfg(not(target_os = "macos"))]
 pub use stereo::{Layers, StereoFrame};
 
+#[cfg(not(target_os = "macos"))]
 struct Runtime<'a> {
     #[cfg(windows)]
     requires_fences: bool,
@@ -52,6 +73,7 @@ struct Runtime<'a> {
     requirements: xr::vulkan::Requirements,
 }
 
+#[cfg(not(target_os = "macos"))]
 fn negotiate(ceiling: u32, requirements: xr::vulkan::Requirements) -> Result<u32, String> {
     let min = requirements.min_api_version_supported;
     let max = requirements.max_api_version_supported;
@@ -74,12 +96,14 @@ fn negotiate(ceiling: u32, requirements: xr::vulkan::Requirements) -> Result<u32
     ))
 }
 
+#[cfg(not(target_os = "macos"))]
 fn created<T>(kind: &str, result: xr::Result<Result<T, i32>>) -> Result<T, String> {
     result
         .map_err(|e| format!("OpenXR create Vulkan {kind}: {e}"))?
         .map_err(|e| format!("Vulkan create {kind}: {:?}", vk::Result::from_raw(e)))
 }
 
+#[cfg(not(target_os = "macos"))]
 // SAFETY: enable2 forwards the backend's original chains, loader and null
 // allocators. The application owns the Vulkan objects returned by the runtime.
 #[allow(unsafe_code)]
@@ -158,6 +182,7 @@ unsafe impl VulkanProvider for Runtime<'_> {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 /// Keeps every session reference private and drops them before the device.
 /// The queue and all OpenXR calls stay on the owning thread.
 pub struct Headset {
@@ -173,6 +198,7 @@ pub struct Headset {
     gpu: stereo::Gpu,
 }
 
+#[cfg(not(target_os = "macos"))]
 impl Headset {
     /// The host initializes its platform loader and enables KHR_vulkan_enable2.
     pub fn open(
@@ -273,5 +299,5 @@ impl Headset {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "macos")))]
 mod tests;

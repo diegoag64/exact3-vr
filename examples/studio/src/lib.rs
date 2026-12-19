@@ -1,5 +1,6 @@
 #![deny(unsafe_op_in_unsafe_fn)]
-#[cfg(any(windows, target_os = "android", test))]
+// Workshop's tests cover the shared chime on every host.
+#[cfg(any(windows, target_os = "android"))]
 #[path = "../../workshop/src/audio.rs"]
 mod audio;
 #[cfg(any(windows, target_os = "android", test))]

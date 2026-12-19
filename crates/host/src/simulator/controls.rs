@@ -1,11 +1,7 @@
-use super::Result;
+use super::{Keyboard, Result};
 use exact_game_core::math::{Quat, Vec3};
 use exact_game_xr::{XrButton, XrInput, XrPose};
 use std::time::Duration;
-use windows_sys::Win32::{
-    Foundation::{HWND, POINT},
-    UI::{Input::KeyboardAndMouse::GetKeyState, WindowsAndMessaging::*},
-};
 // Shortest arc from the default forward direction to a unit ray.
 fn aim(to: Vec3) -> Quat {
     let from = -Vec3::Z;
@@ -35,7 +31,7 @@ pub(super) struct Rig {
     selected: usize,
     hand: usize,
     prev: [bool; 128],
-    mouse: Option<POINT>,
+    mouse: Option<[f64; 2]>,
     bookmark: Option<XrInput>,
 }
 impl Rig {
@@ -182,18 +178,15 @@ impl Rig {
         }
         Ok(())
     }
-    pub fn poll(&mut self, window: HWND, dt: f32) -> Result<bool> {
+    /// Apply one keyboard and mouse sample. None means the window is not
+    /// in the foreground, so every key reads as released.
+    pub fn poll(&mut self, sample: Option<Keyboard>, dt: f32) -> Result<bool> {
         self.snapshot = false;
         self.single = false;
-        // SAFETY: sample only this window's message-queue state while it has focus.
-        if unsafe { GetForegroundWindow() } != window {
+        let Some(Keyboard { keys, cursor }) = sample else {
             self.mouse = None;
             return Ok(true);
-        }
-        let mut keys = [false; 128];
-        for (i, v) in keys.iter_mut().enumerate() {
-            *v = unsafe { GetKeyState(i as i32) } < 0;
-        }
+        };
         let down = |k: u8| keys[k as usize];
         let edge = |k: u8| down(k) && !self.prev[k as usize];
         let axis = |a, b| (down(a) as i32 - down(b) as i32) as f32;
@@ -231,18 +224,13 @@ impl Rig {
             }
         }
         self.prev = keys;
-        let mut pt = POINT::default();
-        // SAFETY: pt lives until the call returns.
-        unsafe {
-            GetCursorPos(&mut pt);
-        }
         let (mut yaw, mut pitch) = (0., 0.);
         if down(2) {
             if let Some(old) = self.mouse {
-                yaw = (old.x - pt.x) as f32 * 0.005;
-                pitch = (old.y - pt.y) as f32 * 0.005;
+                yaw = (old[0] - cursor[0]) as f32 * 0.005;
+                pitch = (old[1] - cursor[1]) as f32 * 0.005;
             }
-            self.mouse = Some(pt);
+            self.mouse = Some(cursor);
         } else {
             self.mouse = None;
         }
@@ -282,7 +270,7 @@ impl Rig {
         self.input.hands[0].stick.y = axis(38, 40);
         Ok(true)
     }
-    pub fn title(&self, window: HWND, scene: &str, tick: u64, delta: Duration) {
+    pub fn title(&self, scene: &str, tick: u64, delta: Duration) -> String {
         let target = ["1 Head", "2 Left", "3 Right"][self.selected];
         let rate = if self.paused {
             "Paused"
@@ -292,12 +280,7 @@ impl Rig {
             "Live"
         };
         let reach = (self.input.hands[self.hand].grip.position - self.input.head.position).length();
-        let title=format!("Exact3 VR   |   {scene}   |   {target}   |   reach {reach:.2} m   |   {rate}   |   tick {tick}   |   {:.1} ms   |   P Pause   N Step   F12 Capture",delta.as_secs_f32()*1000.);
-        let wide: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
-        // SAFETY: null-terminated title lives through the call.
-        unsafe {
-            SetWindowTextW(window, wide.as_ptr());
-        }
+        format!("Exact3 VR   |   {scene}   |   {target}   |   reach {reach:.2} m   |   {rate}   |   tick {tick}   |   {:.1} ms   |   P Pause   N Step   F12 Capture",delta.as_secs_f32()*1000.)
     }
 }
 #[test]

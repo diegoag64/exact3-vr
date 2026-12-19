@@ -22,6 +22,7 @@ exact-game-data = { git = "https://github.com/expo/exact.git", rev = "18ad61937b
 exact-game-replay = { git = "https://github.com/expo/exact.git", rev = "18ad61937b02bde47442f2dad61a6fdd8405fb93" }
 exact-gpu-device = { git = "https://github.com/expo/exact.git", rev = "18ad61937b02bde47442f2dad61a6fdd8405fb93" }
 exact-gpu-vulkan = { git = "https://github.com/expo/exact.git", rev = "18ad61937b02bde47442f2dad61a6fdd8405fb93" }
+exact-gpu-metal = { git = "https://github.com/expo/exact.git", rev = "18ad61937b02bde47442f2dad61a6fdd8405fb93" }
 exact-gpu-bake = { git = "https://github.com/expo/exact.git", rev = "18ad61937b02bde47442f2dad61a6fdd8405fb93" }
 exact-gpu-manifest = { git = "https://github.com/expo/exact.git", rev = "18ad61937b02bde47442f2dad61a6fdd8405fb93" }
 

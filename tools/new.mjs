@@ -49,6 +49,7 @@ const simulator=join(target,"src/simulator.rs");
 writeFileSync(simulator,readFileSync(simulator,"utf8")
   .replace(`"${sample}-v1"`,JSON.stringify("game-"+name+"-v1"))
   .replace(`"${sample}.vk"`,JSON.stringify(name+".vk"))
+  .replace(`"${sample}.metal"`,JSON.stringify(name+".metal"))
   .replace(JSON.stringify(native?"Studio":"Workshop"),JSON.stringify(name)));
 copyFileSync(join(starter,"play.xr"),join(target,"play.xr"));
 for (const file of ["rust-toolchain.toml","LICENSE","Cargo.lock"]) copyFileSync(join(root,file),join(target,file));

@@ -1,8 +1,11 @@
 use super::*;
 use exact_game_core::math::Pose;
 use exact_game_xr::XrInput;
-use exact_gpu_device::{Device, ReplyBody, SubmissionId};
-use exact_gpu_vulkan::VulkanDevice;
+use exact_gpu_device::{Device, Reply, ReplyBody, SubmissionId};
+#[cfg(target_os = "macos")]
+use exact_gpu_metal::MetalDevice as Gpu;
+#[cfg(windows)]
+use exact_gpu_vulkan::VulkanDevice as Gpu;
 use host::{
     simulator::{self, Application, Image},
     EyeCamera,
@@ -11,7 +14,7 @@ use host::{
 struct Desktop {
     session: game::Session,
     shader: ShaderKey,
-    gpu: VulkanDevice,
+    gpu: Gpu,
     serial: u64,
     buffer: Vec<u8>,
     bell: Arc<audio::Bell>,
@@ -58,9 +61,8 @@ impl Application for Desktop {
         );
         self.serial += 1;
         self.gpu.submit(SubmissionId(self.serial), &frame);
-        self.gpu.drain_images()?;
         let mut image = None;
-        for reply in self.gpu.poll() {
+        for reply in finish(&mut self.gpu)? {
             match reply.body {
                 ReplyBody::Readback {
                     width,
@@ -82,11 +84,81 @@ impl Application for Desktop {
         image.ok_or_else(|| "no readback".into())
     }
 }
+// The Windows simulator uses the headset's Vulkan bundle. macOS has no
+// Vulkan executor, so its launcher bakes the same shader for Metal.
+#[cfg(windows)]
+const BUNDLE: &str = "workshop.vk";
+#[cfg(target_os = "macos")]
+const BUNDLE: &str = "workshop.metal";
+
+#[cfg(windows)]
+fn open(bytes: &[u8]) -> Result<(Gpu, ShaderKey)> {
+    let mut gpu = if std::env::var_os("EXACT_VK_VALIDATE").is_some() {
+        Gpu::with_validation(Default::default())?
+    } else {
+        Gpu::new(Default::default())?
+    };
+    gpu.register_manifest(bytes)?;
+    Ok((gpu, key(bytes)?))
+}
+#[cfg(target_os = "macos")]
+fn open(bytes: &[u8]) -> Result<(Gpu, ShaderKey)> {
+    let bundle = exact_gpu_manifest::decode_metal_manifest(bytes)?;
+    let [shader] = bundle.as_slice() else {
+        return Err("expected one workshop shader".into());
+    };
+    let key = shader.key;
+    let mut gpu = Gpu::new(Default::default())?;
+    gpu.register_shaders(bundle)?;
+    Ok((gpu, key))
+}
+
+#[cfg(windows)]
+fn finish(gpu: &mut Gpu) -> Result<Vec<Reply>> {
+    gpu.drain_images()?;
+    Ok(gpu.poll())
+}
+// Metal completes asynchronously. Poll until the readback or a fault arrives.
+#[cfg(target_os = "macos")]
+fn finish(gpu: &mut Gpu) -> Result<Vec<Reply>> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut replies = Vec::new();
+    loop {
+        replies.extend(gpu.poll());
+        if replies.iter().any(|r| {
+            matches!(
+                r.body,
+                ReplyBody::Readback { .. } | ReplyBody::Fault { .. } | ReplyBody::Refused(_)
+            )
+        }) {
+            return Ok(replies);
+        }
+        if std::time::Instant::now() > deadline {
+            return Err("Metal readback timed out".into());
+        }
+        std::thread::yield_now();
+    }
+}
+
+#[cfg(windows)]
+fn close(gpu: Gpu) -> Result<()> {
+    let messages = gpu.close_with_validation_messages()?;
+    if !messages.is_empty() {
+        return Err(format!("validation {messages:?}").into());
+    }
+    Ok(())
+}
+#[cfg(target_os = "macos")]
+fn close(_: Gpu) -> Result<()> {
+    Ok(())
+}
+
 pub fn desktop() -> Result<()> {
     let exe = std::env::current_exe()?;
-    let bytes = std::fs::read(exe.with_file_name("workshop.vk"))?;
+    let bytes = std::fs::read(exe.with_file_name(BUNDLE))?;
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
+        #[cfg(windows)]
         Some("--pcvr") if args.len() == 0 => {
             // SAFETY: The launcher stages the pinned loader beside this executable.
             let headset = unsafe {
@@ -100,15 +172,13 @@ pub fn desktop() -> Result<()> {
             return run(headset, &bytes);
         }
         Some("--sim") => {}
+        #[cfg(windows)]
         _ => return Err("use --sim or --pcvr".into()),
+        #[cfg(target_os = "macos")]
+        _ => return Err("use --sim. macOS has no OpenXR runtime for --pcvr".into()),
     }
     let args = args.collect::<Vec<_>>();
-    let mut gpu = if std::env::var_os("EXACT_VK_VALIDATE").is_some() {
-        VulkanDevice::with_validation(Default::default())?
-    } else {
-        VulkanDevice::new(Default::default())?
-    };
-    gpu.register_manifest(&bytes)?;
+    let (gpu, shader) = open(&bytes)?;
     let bell = Arc::new(audio::Bell::default());
     let _audio = if args
         .iter()
@@ -120,16 +190,13 @@ pub fn desktop() -> Result<()> {
     };
     let mut app = Desktop {
         session: game::Session::new()?,
-        shader: key(&bytes)?,
+        shader,
         gpu,
         serial: 0,
         buffer: vec![],
         bell,
     };
     let result = simulator::run(&mut app, &args);
-    let messages = app.gpu.close_with_validation_messages()?;
-    if !messages.is_empty() {
-        return Err(format!("validation {messages:?}").into());
-    }
+    close(app.gpu)?;
     result
 }

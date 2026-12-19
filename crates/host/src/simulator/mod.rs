@@ -1,8 +1,11 @@
 //! Desktop XR input with an application-provided, top-down RGBA view.
 //! Scripts and replay require neither a window nor a connected headset.
-#[allow(unsafe_code)]
 mod controls;
+#[cfg(windows)]
 #[allow(unsafe_code)]
+mod window;
+#[cfg(target_os = "macos")]
+#[path = "mac.rs"]
 mod window;
 use controls::Rig;
 use exact_game_xr::{
@@ -15,6 +18,15 @@ use std::{
     time::{Duration, Instant},
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+/// One foreground input sample. Keys are indexed by Windows virtual-key
+/// code on every platform, so bindings stay identical across hosts.
+#[derive(Clone, Copy)]
+struct Keyboard {
+    keys: [bool; 128],
+    /// Pointer position in pixels. Only differences between samples matter.
+    cursor: [f64; 2],
+}
 
 pub struct Image {
     pub width: u32,
@@ -156,7 +168,7 @@ impl<A: Application> Session<'_, A> {
     }
 
     fn interactive(&mut self, rig: &mut Rig) -> Result<()> {
-        let window = window::Window::new()?;
+        let mut window = window::Window::new()?;
         let mut last = Instant::now();
         let mut time = 1;
         while !window.closed() {
@@ -166,7 +178,7 @@ impl<A: Application> Session<'_, A> {
             rig.set_focus(window.active());
             self.focus
                 .sync(rig.focused, rig.epoch, |on| self.app.focus(on))?;
-            if !rig.poll(window.0, dt.as_secs_f32())? {
+            if !rig.poll(window.sample(), dt.as_secs_f32())? {
                 break;
             }
             if !rig.focused {
@@ -187,7 +199,7 @@ impl<A: Application> Session<'_, A> {
             }
             window.present(image)?;
             let (scene, tick, _) = self.app.state();
-            rig.title(window.0, scene, tick, dt);
+            window.set_title(&rig.title(scene, tick, dt));
             std::thread::sleep(Duration::from_millis(11).saturating_sub(now.elapsed()));
         }
         Ok(())
@@ -293,7 +305,7 @@ pub fn run(app: &mut impl Application, args: &[String]) -> Result<()> {
 }
 #[derive(Default)]
 struct Focus {
-    buttons: crate::controls::Buttons,
+    buttons: crate::buttons::Buttons,
     epoch: Option<u64>,
     active: bool,
 }
