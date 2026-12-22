@@ -2,7 +2,7 @@
 
 [Headset support and quick start](../README.md) · [Commands](#local-commands) · [Integration](#start-a-game) · [Simulator](#windows-desktop-simulator) · [Panels](#optional-compositor-panels)
 
-An experimental OpenXR host for Exact3 games on standalone Quest 3 and Windows x64. Cargo fetches [unmodified Exact3](https://github.com/expo/exact/commit/ea3c690cd405573c96736ee44170facfc75a65cd) directly. You can build this workspace without a sibling engine checkout or a game repository.
+An experimental OpenXR host for Exact3 games on standalone Quest 3 and Windows x64. Cargo fetches [unmodified Exact3](https://github.com/expo/exact/commit/157af20c08833b8efd1b3dde1fe82d6dff16691c) directly. You can build this workspace without a sibling engine checkout or a game repository.
 
 The [tracking room](../crates/host/examples/tracking) feeds head and controller samples through an Exact3 simulation and renders two views of the same tick. The pictures below are Windows Vulkan readbacks with synthetic poses.
 
@@ -114,7 +114,7 @@ vr = ["dep:host"]
 
 [dependencies]
 host = { package = "exact-game-quest-vulkan", path = "../exact3-vr/crates/host", optional = true }
-exact-game-core = { git = "https://github.com/expo/exact.git", rev = "ea3c690cd405573c96736ee44170facfc75a65cd" }
+exact-game-core = { git = "https://github.com/expo/exact.git", rev = "157af20c08833b8efd1b3dde1fe82d6dff16691c" }
 ```
 
 - [Input](../crates/xr) works on its own. Register `exact_game_xr::list()`, insert an `XrInput` resource, queue each sample, then call `XrFrame::read` in the tick. See the [room simulation](../crates/host/examples/tracking/room.rs).
