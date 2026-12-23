@@ -1,5 +1,5 @@
 //! Android loader and activity lifetime for a standalone Vulkan session.
-use super::{xr, Capabilities, Headset};
+use super::{xr, Capabilities, ControllerModels, Headset};
 pub use jni_sys as jni;
 use std::ffi::{c_char, CString};
 
@@ -159,6 +159,8 @@ unsafe fn start(
     extensions.fb_display_refresh_rate = available.fb_display_refresh_rate;
     extensions.khr_vulkan_enable2 = true;
     extensions.meta_touch_controller_plus = available.meta_touch_controller_plus;
+    let frame_controllers = super::frame::enable(&available, &mut extensions);
+    super::models::enable(&available, &mut extensions);
     let instance = entry.create_instance(
         &xr::ApplicationInfo {
             application_name: "Exact Game",
@@ -172,20 +174,31 @@ unsafe fn start(
         &platform,
     )?;
     let system = instance.system(xr::FormFactor::HEAD_MOUNTED_DISPLAY)?;
+    let runtime = instance.properties()?;
+    // Applications bring their own Touch models, which Quest keeps.
+    let quest = ["Oculus", "Meta"]
+        .iter()
+        .any(|name| runtime.runtime_name.contains(name));
+    let controller_models = extensions.ext_interaction_render_model && !quest;
     log(
         false,
         &format!(
-            "Android Vulkan runtime {}",
-            instance.properties()?.runtime_name
+            "Android Vulkan runtime {} {}, Frame profile {}, controller models {}",
+            runtime.runtime_name,
+            runtime.runtime_version,
+            frame_controllers.is_some(),
+            controller_models,
         ),
     );
-    let headset = Headset::configured(
+    let mut headset = Headset::configured(
         &instance,
         system,
         requested,
         option_env!("EXACT_XR_VALIDATE") == Some("1"),
         Some(owner),
     )?;
+    headset.frame_controllers = frame_controllers;
+    headset.controller_models = controller_models.then(ControllerModels::default);
     drop(instance);
     drop(entry);
     app(headset, &manifest)

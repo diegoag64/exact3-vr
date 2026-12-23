@@ -519,8 +519,8 @@ impl Active {
             stream,
             gpu,
             preferred_hz,
-            #[cfg(windows)]
             frame_controllers,
+            controller_models,
             ..
         } = &mut self.host;
         let instance = session.instance();
@@ -529,13 +529,11 @@ impl Active {
             .meta_touch_controller_plus
             .as_ref()
             .map(|_| "/interaction_profiles/meta/touch_controller_plus");
-        let (mut actions, haptic) = controls::Controls::new(
-            instance,
-            session,
-            plus,
-            #[cfg(windows)]
-            frame_controllers.clone(),
-        )?;
+        let (mut actions, haptic) =
+            controls::Controls::new(instance, session, plus, frame_controllers.clone())?;
+        let mut models = controller_models
+            .clone()
+            .and_then(|shared| super::models::Source::new(instance, actions.hands, shared));
         let mut recenters = Vec::new();
         let mut focus = Focus::new(notify);
         let mut events = xr::EventDataBuffer::new();
@@ -557,7 +555,15 @@ impl Active {
                         recenters.push(e.change_time())
                     }
                     xr::Event::InteractionProfileChanged(e) if e.session() == session.as_raw() => {
-                        actions.profile_changed(instance, session)
+                        actions.profile_changed(instance, session);
+                        if let Some(models) = &mut models {
+                            models.changed();
+                        }
+                    }
+                    xr::Event::InteractionRenderModelsChangedEXT => {
+                        if let Some(models) = &mut models {
+                            models.changed();
+                        }
                     }
                     xr::Event::DisplayRefreshRateChangedFB(e) => {
                         display_hz = super::refresh::valid(e.to_display_refresh_rate());
@@ -638,6 +644,9 @@ impl Active {
                 controls::apply_recenters(&mut recenters, time, || actions.recentered());
                 let input =
                     visible_input(actions.frame(session, &self.space, time, focused), focused);
+                if let Some(models) = &mut models {
+                    models.update(session, &actions.grip, time);
+                }
                 let (flags, views) = session.locate_views(STEREO, time, &self.space)?;
                 if !flags.contains(
                     xr::ViewStateFlags::POSITION_VALID | xr::ViewStateFlags::ORIENTATION_VALID,
