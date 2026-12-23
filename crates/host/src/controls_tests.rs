@@ -1,11 +1,10 @@
 use super::*;
 
-#[cfg(windows)]
 #[test]
 fn frame_normal_pull_releases_and_requires_rearming_after_focus_loss() {
-    let profiles = super::super::windows::FrameControllers::default();
+    let profiles = super::super::frame::FrameControllers::default();
     let view = profiles.clone();
-    profiles.update(1, super::super::windows::FRAME_PROFILE);
+    profiles.update(1, super::super::frame::FRAME_PROFILE);
     assert_eq!(view.active(), [false, true]);
     let mut trigger = FramePress::default();
     let mut gate = ready();

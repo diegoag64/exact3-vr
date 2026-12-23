@@ -20,6 +20,9 @@ pub mod windows;
 pub mod simulator;
 
 mod controls;
+mod frame;
+#[allow(unsafe_code)]
+mod models;
 mod pulse;
 
 #[cfg(target_os = "android")]
@@ -42,6 +45,8 @@ mod refresh;
 pub use refresh::TestRefresh;
 mod stereo;
 pub use camera::EyeCamera;
+pub use frame::FrameControllers;
+pub use models::{ControllerAsset, ControllerModel, ControllerModels};
 pub use stereo::{Layers, StereoFrame};
 
 struct Runtime<'a> {
@@ -161,8 +166,8 @@ unsafe impl VulkanProvider for Runtime<'_> {
 /// Keeps every session reference private and drops them before the device.
 /// The queue and all OpenXR calls stay on the owning thread.
 pub struct Headset {
-    #[cfg(windows)]
-    frame_controllers: Option<windows::FrameControllers>,
+    frame_controllers: Option<FrameControllers>,
+    controller_models: Option<ControllerModels>,
     validation: bool,
     floor: bool,
     system: xr::SystemId,
@@ -245,8 +250,8 @@ impl Headset {
                 .map_err(|e| format!("OpenXR create Vulkan session: {e}"))?;
         Ok(Self {
             validation,
-            #[cfg(windows)]
             frame_controllers: None,
+            controller_models: None,
             floor: false,
             session,
             system,

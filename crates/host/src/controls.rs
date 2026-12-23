@@ -62,11 +62,9 @@ impl Buttons {
 
 // Accept light pulls on both Frame controls. Keep click bindings as a fallback.
 // Use hysteresis so a partial pull produces one edge even at the threshold.
-#[cfg(windows)]
 #[derive(Default)]
 struct FramePress(bool);
 
-#[cfg(windows)]
 impl FramePress {
     fn sample(
         &mut self,
@@ -87,16 +85,14 @@ impl FramePress {
 }
 
 pub(crate) struct Controls {
-    #[cfg(windows)]
-    frame_controllers: Option<super::windows::FrameControllers>,
-    #[cfg(windows)]
+    frame_controllers: Option<super::frame::FrameControllers>,
     frame_presses: [[FramePress; 2]; 2],
     buttons: Buttons,
     set: xr::ActionSet,
     /// `/user/hand/left`, `/user/hand/right`.
     pub(super) hands: [xr::Path; 2],
     aim: [xr::Space; 2],
-    grip: [xr::Space; 2],
+    pub(super) grip: [xr::Space; 2],
     /// The head: the `VIEW` reference space.
     head: xr::Space,
     pose_actions: [xr::Action<xr::Posef>; 2],
@@ -124,7 +120,7 @@ pub(super) fn valid_pose(p: xr::Posef) -> bool {
         && p.position.y.is_finite()
         && p.position.z.is_finite()
 }
-fn pose(p: xr::Posef) -> XrPose {
+pub(super) fn pose(p: xr::Posef) -> XrPose {
     XrPose {
         position: Vec3::new(p.position.x, p.position.y, p.position.z),
         rotation: Quat {
@@ -159,7 +155,7 @@ impl Controls {
         instance: &xr::Instance,
         session: &xr::Session<G>,
         touch_plus: Option<&'static str>,
-        #[cfg(windows)] frame_controllers: Option<super::windows::FrameControllers>,
+        frame_controllers: Option<super::frame::FrameControllers>,
     ) -> Result<(Self, xr::Action<xr::Haptic>), String> {
         let path = |text: &str| {
             instance
@@ -232,7 +228,6 @@ impl Controls {
             for p in both("grip/pose")? {
                 touch.push(xr::Binding::new(&grip, p));
             }
-            #[cfg(windows)]
             if let Some(profiles) = &frame_controllers {
                 let mut frame = touch.clone();
                 for p in both("trigger/value")? {
@@ -277,7 +272,7 @@ impl Controls {
                     &menu,
                     path("/user/hand/left/input/view/click")?,
                 ));
-                suggest(super::windows::FRAME_PROFILE, &frame, &mut suggested)?;
+                suggest(super::frame::FRAME_PROFILE, &frame, &mut suggested)?;
             }
             for p in both("trigger/value")? {
                 touch.push(xr::Binding::new(&trigger, p));
@@ -428,9 +423,7 @@ impl Controls {
                 primary,
                 secondary,
                 menu,
-                #[cfg(windows)]
                 frame_controllers,
-                #[cfg(windows)]
                 frame_presses: Default::default(),
                 buttons: Buttons::default(),
                 tracked: XrInput::default(),
@@ -450,7 +443,6 @@ impl Controls {
                 .filter(|p| *p != xr::Path::NULL)
                 .and_then(|p| instance.path_to_string(p).ok())
                 .unwrap_or_else(|| "none".into());
-            #[cfg(windows)]
             if let Some(frame) = &self.frame_controllers {
                 frame.update(i, &profile);
             }
@@ -495,7 +487,6 @@ impl Controls {
             }
             _ => input.head_tracked = false,
         }
-        #[cfg(windows)]
         let frame = self
             .frame_controllers
             .as_ref()
@@ -558,7 +549,6 @@ impl Controls {
                     }
                 }
             }
-            #[cfg(windows)]
             for (press, (button, value)) in self.frame_presses[i]
                 .iter_mut()
                 .zip([(XrButton::Trigger, trigger), (XrButton::Squeeze, squeeze)])
