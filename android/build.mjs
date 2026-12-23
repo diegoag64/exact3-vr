@@ -18,9 +18,18 @@ export function consumerId(name) {
   return "dev.exact3vr.script.consumer." + name;
 }
 
+// Adds what a game asks for to the permissions every build has.
+export function withPermissions(manifest, permissions = []) {
+  if (!Array.isArray(permissions) || permissions.some(p => typeof p !== "string" || !/^[a-z]\w*(\.\w+)+$/i.test(p)))
+    throw Error("Expected Android permission names");
+  const lines = permissions.map(p => `    <uses-permission android:name="${p}"/>\n`).join("");
+  return manifest.replace("    <queries>", () => lines + "    <queries>");
+}
+
 export async function quest({
   id, title, library, performanceLog = false, run = false,
   vulkanManifest, examplePackage, cargoPackage, cargoFeatures = [], defaultFeatures = true, scripted = false, consumer,
+  permissions = [],
 }) {
   if (!vulkanManifest) throw Error("Supply a baked Vulkan manifest");
   if (consumer !== undefined) {
@@ -149,7 +158,7 @@ export async function quest({
   );
   writeFileSync(
     join(out, "AndroidManifest.xml"),
-    readFileSync(join(import.meta.dir, "AndroidManifest.xml"), "utf8")
+    withPermissions(readFileSync(join(import.meta.dir, "AndroidManifest.xml"), "utf8"), permissions)
       .replace("GAME_ID", id)
       .replace('android.hardware.vr.headtracking" android:required="true"', feature =>
         scripted ? feature.replace('"true"', '"false"') : feature)

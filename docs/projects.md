@@ -15,6 +15,7 @@ Edit the generated project's `vr.config.mjs` alongside the game.
 | shader | Choose a Cargo baker package, optional example and output bundle filename beside the executable. The baker receives the output path. Use fromSdk only for a baker in the SDK workspace. Match the filename in the desktop loader. |
 | scenarios | Provide distinct names and relative scripts. Put expected outcomes in the scripts with `expect`. The simulator checks recorded state and the launcher compares final PNG bytes. |
 | qualification | Set complete to the final log marker. The report function must throw for missing checkpoints, validation errors or unexpected outcomes. Return a compact summary. Set timeoutMs for a longer capture. |
+| permissions | Optional Android permissions, such as `["android.permission.INTERNET"]` for a game that uses the network. |
 | manifests | List local Cargo manifests with pins for multi-crate projects. Defaults to the root manifest. |
 | commands | Optional additional or replacement commands. Each steps entry is a Bun script plus arguments. Only the final step receives extra arguments accepted by the command. |
 
