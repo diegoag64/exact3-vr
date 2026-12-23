@@ -12,6 +12,10 @@ static READS: AtomicU32 = AtomicU32::new(0);
 /// The runtime has the asset, and still lists the controller.
 static READY: AtomicU32 = AtomicU32::new(0);
 static LISTED: AtomicU32 = AtomicU32::new(1);
+/// The path of the hand that holds the controller, and untracked models
+/// among the next ones located.
+static HELD: AtomicU32 = AtomicU32::new(0);
+static LOST: AtomicU32 = AtomicU32::new(0);
 
 extern "system" fn succeed() -> Code {
     Code::SUCCESS
@@ -47,7 +51,9 @@ unsafe extern "system" fn list(
     let listed = LISTED.load(Relaxed);
     unsafe { *count = listed };
     if room > 0 && listed > 0 {
-        unsafe { *ids = sys::RenderModelIdEXT::from_raw(3) };
+        for i in 0..listed as usize {
+            unsafe { *ids.add(i) = sys::RenderModelIdEXT::from_raw(3 + i as u64) };
+        }
     }
     Code::SUCCESS
 }
@@ -102,7 +108,7 @@ unsafe extern "system" fn hand(
 ) -> Code {
     unsafe {
         assert_eq!((*info).top_level_user_path_count, 2);
-        *path = sys::Path::from_raw(RIGHT);
+        *path = sys::Path::from_raw(HELD.load(Relaxed).into());
     }
     Code::SUCCESS
 }
@@ -130,9 +136,16 @@ unsafe extern "system" fn locate(
     _: sys::Time,
     out: *mut sys::SpaceLocation,
 ) -> Code {
+    let mut flags =
+        sys::SpaceLocationFlags::POSITION_VALID | sys::SpaceLocationFlags::ORIENTATION_VALID;
+    if LOST.load(Relaxed) > 0 {
+        LOST.fetch_sub(1, Relaxed);
+    } else {
+        flags |= sys::SpaceLocationFlags::POSITION_TRACKED
+            | sys::SpaceLocationFlags::ORIENTATION_TRACKED;
+    }
     unsafe {
-        (*out).location_flags =
-            sys::SpaceLocationFlags::POSITION_VALID | sys::SpaceLocationFlags::ORIENTATION_VALID;
+        (*out).location_flags = flags;
         (*out).pose = xr::Posef::IDENTITY;
         (*out).pose.position.x = 0.5;
     }
@@ -220,6 +233,10 @@ fn reads_poses_and_releases_the_controllers_in_use() {
     for _ in 0..RETRY {
         source.update(&session, &grips, time);
     }
+    // The runtime says later which hand holds it, without an event.
+    assert!(shared.hands().iter().all(Option::is_none));
+    HELD.store(RIGHT as u32, Relaxed);
+    source.update(&session, &grips, time);
     let [None, Some(right)] = shared.hands() else {
         panic!("expected the right controller alone")
     };
@@ -234,6 +251,17 @@ fn reads_poses_and_releases_the_controllers_in_use() {
     source.changed();
     source.update(&session, &grips, time);
     assert_eq!(READS.load(Relaxed), 1, "a known model is not read again");
+
+    LOST.store(1, Relaxed);
+    source.update(&session, &grips, time);
+    assert!(shared.hands()[1].as_ref().unwrap().at.is_none());
+
+    // Its replacement is there before the first one goes.
+    LISTED.store(2, Relaxed);
+    LOST.store(1, Relaxed);
+    source.changed();
+    source.update(&session, &grips, time);
+    assert!(shared.hands()[1].as_ref().unwrap().at.is_some());
 
     LISTED.store(0, Relaxed);
     source.changed();

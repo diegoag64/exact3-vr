@@ -18,7 +18,8 @@ pub struct ControllerAsset {
 #[derive(Clone)]
 pub struct ControllerModel {
     pub asset: Arc<ControllerAsset>,
-    /// The model's origin in the hand's grip space. None while it is not tracked.
+    /// The model's origin in the hand's grip space. None while it is not
+    /// tracked, which is how the runtime says not to draw it.
     pub at: Option<XrPose>,
     /// Each moving node's place in its parent, or None while it is hidden. It
     /// replaces the glTF node's translation and rotation. Empty when the
@@ -166,11 +167,23 @@ impl Source {
                 super::log(!self.stale, &format!("controller models: {e}"));
             }
         }
-        let mut hands = [None, None];
+        let mut hands: [Option<ControllerModel>; 2] = [None, None];
         for model in &mut self.loaded {
-            let Some(hand) = model.hand.filter(|&i| hands[i].is_none()) else {
-                continue;
-            };
+            // A controller can change hands, or find its hand late, without an event.
+            let hand = self.api.hand(&model.handle, &self.hands).unwrap_or(None);
+            if hand != model.hand {
+                model.hand = hand;
+                super::log(
+                    false,
+                    &format!(
+                        "controller models: {} hand, {} bytes, moving {:?}",
+                        hand.map_or("no", |i| ["left", "right"][i]),
+                        model.asset.glb.len(),
+                        model.asset.names
+                    ),
+                );
+            }
+            let Some(hand) = hand else { continue };
             let at = model
                 .space
                 .locate(&grips[hand], time)
@@ -178,10 +191,19 @@ impl Source {
                 .filter(|at| {
                     at.location_flags.contains(
                         xr::SpaceLocationFlags::POSITION_VALID
-                            | xr::SpaceLocationFlags::ORIENTATION_VALID,
+                            | xr::SpaceLocationFlags::ORIENTATION_VALID
+                            | xr::SpaceLocationFlags::POSITION_TRACKED
+                            | xr::SpaceLocationFlags::ORIENTATION_TRACKED,
                     ) && controls::valid_pose(at.pose)
                 })
                 .map(|at| controls::pose(at.pose));
+            // While one controller replaces another, show the one with a place.
+            if hands[hand]
+                .as_ref()
+                .is_some_and(|m| m.at.is_some() || at.is_none())
+            {
+                continue;
+            }
             hands[hand] = Some(ControllerModel {
                 asset: model.asset.clone(),
                 at,
@@ -202,22 +224,6 @@ impl Source {
             match self.load(session, id) {
                 Ok(model) => self.loaded.push(model),
                 Err(e) => failed = Some(e),
-            }
-        }
-        // A controller can change hands and keep its model.
-        for model in &mut self.loaded {
-            let hand = self.api.hand(&model.handle, &self.hands)?;
-            if hand != model.hand {
-                model.hand = hand;
-                super::log(
-                    false,
-                    &format!(
-                        "controller models: {} hand, {} bytes, moving {:?}",
-                        hand.map_or("no", |i| ["left", "right"][i]),
-                        model.asset.glb.len(),
-                        model.asset.names
-                    ),
-                );
             }
         }
         failed.map_or(Ok(()), Err)
