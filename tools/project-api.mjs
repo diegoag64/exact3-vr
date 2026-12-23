@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { quest, consumerId } from "../android/build.mjs";
+import { quest, consumerId, withPermissions } from "../android/build.mjs";
 import { qualifyConsumer, qualifyDesktop } from "./qualify.mjs";
 import { rates, testHz } from "./rates.mjs";
 import { withTemporaryDirectory } from "./temporary.mjs";
@@ -22,6 +22,7 @@ export function validateProject(p) {
   if (!/^[a-z]\w*(\.[a-z]\w*)+$/i.test(p.id ?? "") || p.id.startsWith("dev.exact3vr.script.") ||
       !p.title || /[<>&"]/.test(p.title)) throw Error("Invalid play identity");
   consumerId(p.probe);
+  withPermissions("",p.permissions);
   if (!p.qualification?.complete || typeof p.qualification.report !== "function")
     throw Error("Provide a completion marker and report validator");
   const names=new Set();
@@ -59,7 +60,7 @@ export function packageQuest(p,bundle,scripted,performanceLog=false) {
   const consumer=scripted ? p.probe : undefined;
   return quest({id:scripted?consumerId(consumer):p.id,consumer,scripted,performanceLog,
     title:(scripted?"Unworn ":"")+p.title,library:p.library,cargoPackage:p.package,
-    vulkanManifest:bundle,run:false});
+    vulkanManifest:bundle,permissions:p.permissions,run:false});
 }
 
 // Keep the rate policy in the pinned SDK, including for generated projects.

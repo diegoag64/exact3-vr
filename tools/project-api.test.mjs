@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import studio from "../examples/studio/vr.config.mjs";
 import { validateProject, qualifyProject, projectReport } from "./project-api.mjs";
+import { readFileSync } from "node:fs";
+import { withPermissions } from "../android/build.mjs";
 import workshop from "../examples/workshop/vr.config.mjs";
 test("separate games own their qualification and replay cases",()=>{
   const app={...workshop,package:"demo",bin:"demo",library:"demo",id:"org.example.demo",probe:"demo",
@@ -41,4 +43,15 @@ test("project budgets distinguish framerate from frametime",()=>{
   expect(regressions({ms:10,fps:90},{ms:12,fps:88},limits)).toEqual([]);
   expect(regressions({ms:10,fps:90},{ms:13,fps:87},limits)).toEqual(["ms","fps"]);
   expect(()=>regressions({},{},limits)).toThrow("Missing ms");
+});
+
+test("a game's Android permissions join the standard ones",()=>{
+  const plain=readFileSync(new URL("../android/AndroidManifest.xml",import.meta.url),"utf8");
+  const internet='<uses-permission android:name="android.permission.INTERNET"/>';
+  expect(withPermissions(plain)).toBe(plain);
+  const asked=withPermissions(plain,["android.permission.INTERNET"]);
+  expect(asked.split(internet)).toHaveLength(2);
+  expect(asked.replace("    "+internet+"\n","")).toBe(plain);
+  for (const permissions of ["android.permission.INTERNET",['x"/><evil'],[1]])
+    expect(()=>validateProject({...workshop,permissions})).toThrow("permission");
 });
