@@ -8,8 +8,8 @@ use exact_game_3d::{MaterialId, ShapeId, Solid, Solids, Sun};
 use exact_game_core::{
     components,
     math::{Pose, Vec2, Vec3},
-    Camera, Data, Game, Identity, Input, Lens, Present, Read, Registration, Settings, Sim, View,
-    ViewId, ViewTick, World,
+    Camera, Data, Entity, Game, Identity, Input, Lens, Present, Read, Registration, Settings, Sim,
+    View, ViewId, ViewTick, World,
 };
 use exact_game_quest_vulkan::{gpu::*, EyeCamera};
 use exact_game_render_core::{PassTarget, Place, Renderer, ScheduledPass, TARGET_FORMAT};
@@ -39,7 +39,7 @@ pub struct Assets<'a> {
     pub groups: &'a [&'a str],
 }
 
-#[derive(Clone, Copy, Data)]
+#[derive(Clone, Copy, PartialEq, Data)]
 pub struct Rigid {
     pub pose: Pose,
     id: u64,
@@ -82,10 +82,10 @@ struct Display {
     eyes: [LensData; 2],
     #[data(owned)]
     models: Vec<Model>,
-    #[data(owned)]
-    rigid: Vec<Rigid>,
 }
-components! {resources:[Display],}
+// Each placed asset is its own entity, so that present redeclares only the
+// ones that moved or changed model since the last pair.
+components! {saved:[Rigid], resources:[Display],}
 struct Stage;
 impl Game for Stage {
     type Args = bool;
@@ -105,7 +105,6 @@ impl Game for Stage {
                 fov: 1.,
             }; 2],
             models: Vec::new(),
-            rigid: Vec::new(),
         });
     }
     fn tick(_: &mut World, _: &Input, _: &bool) {}
@@ -115,16 +114,17 @@ impl Game for Stage {
                 Sun::new(Vec3::new(-0.3, -0.7, -1.).normalize_or_zero(), 4.)
                     .shadows(w.resource::<Display>().shadows),
             );
-            for (i, m) in w.resource::<Display>().rigid.iter().enumerate() {
-                out.instance(&[1u32, i as u32])
-                    .look(Place(m.pose))
-                    .look(ModelLook::of(AssetId(m.id)));
-            }
             for (i, m) in w.resource::<Display>().models.iter().enumerate() {
                 out.instance(&(i as u32))
                     .look(Place(m.pose))
                     .look(Solid::new(ShapeId(m.shape), MaterialId(m.material)));
             }
+        });
+        p.each::<Rigid>(w, |_, m, out| {
+            // An instance, since an entity's own look takes no Place.
+            out.instance("model")
+                .look(Place(m.pose))
+                .look(ModelLook::of(AssetId(m.id)));
         });
     }
     fn view(w: &Read, v: &mut ViewTick) {
@@ -135,11 +135,138 @@ impl Game for Stage {
         ));
     }
 }
+/// The most models to make ready in one call of place. As many spares may go
+/// with each pair, or more if there are very many.
+const BATCH: usize = 48;
+
+/// The entities of one model. Those past `used` are spare and have no size.
+#[derive(Default)]
+struct Pool {
+    entities: Vec<Entity>,
+    used: usize,
+    wanted: usize,
+}
+
+/// Which entity shows each placed model. Moving an entity is cheap, but giving
+/// it another model is not. So an entity keeps its model for life, and objects
+/// that come and go never pass theirs on to the rest of the list.
+#[derive(Default)]
+struct Placed {
+    /// The model and entity of every object, in the caller's order.
+    order: Vec<(u64, Entity)>,
+    // Ordered, so that the same calls always lead to the same entities.
+    pools: std::collections::BTreeMap<u64, Pool>,
+    /// Entities in all pools.
+    total: usize,
+}
+
+/// How many entities one call touched.
+#[derive(Debug, Default, PartialEq)]
+struct Touched {
+    moved: usize,
+    spawned: usize,
+    ahead: usize,
+}
+
+fn unseen(object: Rigid) -> Rigid {
+    let pose = Pose {
+        scale: Vec3::ZERO,
+        ..object.pose
+    };
+    Rigid { pose, ..object }
+}
+
+fn sizeless(object: &Rigid) -> bool {
+    object.pose.scale == Vec3::ZERO
+}
+
+impl Placed {
+    /// Show `objects` and nothing else. Then make spares for `coming`, a few at
+    /// a time.
+    fn settle(&mut self, w: &mut World, objects: &[Rigid], coming: &[Rigid]) -> Touched {
+        let mut touched = Touched::default();
+        let ids = self.order.iter().map(|(id, _)| *id);
+        let same = ids.eq(objects.iter().map(|o| o.id));
+        if !same {
+            self.assign(w, objects, &mut touched);
+        }
+        for ((_, entity), object) in self.order.iter().zip(objects) {
+            // Only a write marks an entity changed. Without a size, it does not
+            // matter where it is.
+            let held = *w.require::<Rigid>(*entity);
+            if held != *object && !(sizeless(&held) && sizeless(object)) {
+                w.insert(*entity, *object);
+                touched.moved += 1;
+            }
+        }
+        self.pools.values_mut().for_each(|pool| pool.wanted = 0);
+        for object in coming {
+            let pool = self.pools.entry(object.id).or_default();
+            pool.wanted += 1;
+            if pool.wanted > pool.entities.len() && touched.ahead < BATCH {
+                pool.entities.push(w.spawn((unseen(*object),)));
+                self.total += 1;
+                touched.ahead += 1;
+            }
+        }
+        touched
+    }
+
+    /// Remove some of the spares that nobody waits for, and return how many.
+    /// Every pair does this, so they go even if place is not called again. A
+    /// share of them keeps a scene that always changes from piling them up.
+    fn trim(&mut self, w: &mut World) -> usize {
+        let spare = self.total - self.order.len();
+        let mut left = BATCH.max(spare / 16).min(spare);
+        for pool in self.pools.values_mut() {
+            while left > 0 && pool.entities.len() > pool.used.max(pool.wanted) {
+                w.despawn(pool.entities.pop().expect("a spare entity"));
+                self.total -= 1;
+                left -= 1;
+            }
+        }
+        spare - (self.total - self.order.len())
+    }
+
+    fn assign(&mut self, w: &mut World, objects: &[Rigid], touched: &mut Touched) {
+        self.pools.values_mut().for_each(|pool| pool.used = 0);
+        for object in objects {
+            let pool = self.pools.entry(object.id).or_default();
+            pool.used += 1;
+            if pool.used > pool.entities.len() {
+                pool.entities.push(w.spawn((*object,)));
+                self.total += 1;
+                touched.spawned += 1;
+            }
+        }
+        for pool in self.pools.values_mut() {
+            // Exact draws the copies of a model by the number of their entity.
+            // Follow the caller's order, which settles where two surfaces meet.
+            pool.entities.sort_unstable_by_key(|e| e.index);
+            for entity in &pool.entities[pool.used..] {
+                let last = *w.require::<Rigid>(*entity);
+                if !sizeless(&last) {
+                    w.insert(*entity, unseen(last));
+                    touched.moved += 1;
+                }
+            }
+            pool.used = 0;
+        }
+        self.order.clear();
+        for object in objects {
+            let pool = self.pools.get_mut(&object.id).expect("counted above");
+            self.order.push((object.id, pool.entities[pool.used]));
+            pool.used += 1;
+        }
+    }
+}
+
 pub struct Scene {
     sim: Sim,
     renderer: Renderer,
     samples: SampleCount,
     assets: Option<ModelAssets>,
+    placed: Placed,
     views: [View; 2],
     targets: Option<([[u32; 2]; 2], u32, Output)>,
 }
@@ -233,6 +360,7 @@ impl Scene {
             renderer,
             samples,
             assets,
+            placed: Placed::default(),
             views: [
                 view(0),
                 view(1).with_anchor("right", exact_game_core::Rect::default()),
@@ -242,7 +370,15 @@ impl Scene {
     }
     /// Replace the snapshot for both eyes. A missing asset leaves the old snapshot intact.
     pub fn place(&mut self, objects: &[Rigid]) -> Result<(), String> {
-        for object in objects {
+        self.place_ahead(objects, &[])
+    }
+
+    /// Like place, and also get ready for the models that a later call will
+    /// show. Name all of those in `coming`, in every call until then. Each call
+    /// prepares a few of them unseen, so that a change of the whole scene does
+    /// not cost one long frame. Their poses are only a guess of where they go.
+    pub fn place_ahead(&mut self, objects: &[Rigid], coming: &[Rigid]) -> Result<(), String> {
+        for object in objects.iter().chain(coming) {
             if !self
                 .assets
                 .as_ref()
@@ -251,11 +387,8 @@ impl Scene {
                 return Err(format!("unavailable rigid model {}", object.id));
             }
         }
-        self.sim.edit(|w| {
-            let mut d = w.resource_mut::<Display>();
-            d.rigid.clear();
-            d.rigid.extend_from_slice(objects);
-        });
+        let placed = &mut self.placed;
+        self.sim.edit(|w| placed.settle(w, objects, coming));
         Ok(())
     }
 
@@ -267,8 +400,26 @@ impl Scene {
         models: &[Model],
         output: Output,
     ) -> Result<[Frame; 2], String> {
-        let mut frames = self.source(eyes, models, output)?;
-        for frame in &mut frames {
+        let mut pair = Vec::with_capacity(2);
+        self.each_frame(eyes, models, output, |frame| {
+            pair.push(frame);
+            Ok(())
+        })?;
+        pair.try_into().map_err(|_| "missing eye frame".into())
+    }
+
+    /// Like frames, but hand over each eye as soon as it is built, left first.
+    /// Submitting the left eye at once lets the GPU start on it while the CPU
+    /// builds the right. After an error in `draw`, discard the scene: its next
+    /// frames would build on commands that the device never saw.
+    pub fn each_frame(
+        &mut self,
+        eyes: [EyeCamera; 2],
+        models: &[Model],
+        output: Output,
+        mut draw: impl FnMut(Frame) -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.source(eyes, models, output, |mut frame| {
             for cmd in &mut frame.commands {
                 if let Command::CreateShaderModule(h, span, caps) = cmd {
                     let i = span.offset as usize;
@@ -282,15 +433,16 @@ impl Scene {
                     );
                 }
             }
-        }
-        Ok(frames)
+            draw(frame)
+        })
     }
     fn source(
         &mut self,
         eyes: [EyeCamera; 2],
         models: &[Model],
         output: Output,
-    ) -> Result<[Frame; 2], String> {
+        mut draw: impl FnMut(Frame) -> Result<(), String>,
+    ) -> Result<(), String> {
         let fits = [Projection::fit(eyes[0])?, Projection::fit(eyes[1])?];
         let sizes = fits.map(|p| p.pixels);
         let old = self.targets;
@@ -307,11 +459,14 @@ impl Scene {
         if base + 1 >= exact_game_render_core::HANDLE_BASE {
             return Err("host texture ids exhausted".into());
         }
+        let placed = &mut self.placed;
         self.sim.edit(|w| {
             let mut display = w.resource_mut::<Display>();
             display.eyes = fits.map(Into::into);
             display.models.clear();
             display.models.extend_from_slice(models);
+            drop(display);
+            placed.trim(w);
         });
         for (view, [w, h]) in self.views.iter_mut().zip(sizes) {
             if view.size_pixels() != [w, h] {
@@ -327,7 +482,8 @@ impl Scene {
         let [left, right] = &mut self.views;
         self.renderer
             .advance(&mut self.sim, &mut [left, right], 1, &Settings::default());
-        let frames = std::array::from_fn(|i| {
+        let mut check = (old.is_none() && self.assets.is_some()).then(Samples::default);
+        for i in 0..2 {
             let target = Handle::new(base + i as u32, 1);
             let present = PresentTarget::SharedTexture(target);
             let mut f = if self.assets.is_some() {
@@ -401,13 +557,13 @@ impl Scene {
                     into: 1,
                 });
             }
-            f
-        });
-        if old.is_none() && self.assets.is_some() {
-            verify_samples(&frames, self.samples)?;
+            if let Some(check) = &mut check {
+                check.verify(i, &f, self.samples)?;
+            }
+            draw(f)?;
         }
         self.targets = Some((sizes, base, output));
-        Ok(frames)
+        Ok(())
     }
 
     /// Sample count confirmed against both asset scene passes on the first
@@ -419,10 +575,14 @@ impl Scene {
 
 // Both eyes can share the same allocation. Inspect the first pair in
 // submission order so a view declared by the left eye is visible to the right.
-fn verify_samples(frames: &[Frame; 2], expected: SampleCount) -> Result<(), String> {
-    let mut textures = Vec::new();
-    let mut views = Vec::new();
-    for (eye, frame) in frames.iter().enumerate() {
+#[derive(Default)]
+struct Samples {
+    textures: Vec<(Handle<Texture>, SampleCount)>,
+    views: Vec<(Handle<TextureView>, Handle<Texture>)>,
+}
+impl Samples {
+    fn verify(&mut self, eye: usize, frame: &Frame, expected: SampleCount) -> Result<(), String> {
+        let Self { textures, views } = self;
         let mut scene = None;
         for cmd in &frame.commands {
             match cmd {
@@ -457,16 +617,130 @@ fn verify_samples(frames: &[Frame; 2], expected: SampleCount) -> Result<(), Stri
                 samples(color.view), color.resolve.and_then(samples)
             ));
         }
+        Ok(())
     }
-    Ok(())
+}
+
+#[cfg(test)]
+mod placing {
+    use super::*;
+
+    struct Room(Sim, Placed);
+    impl Room {
+        fn new() -> Self {
+            let sim = Sim::new::<Stage>(false, 1, Identity::default()).unwrap();
+            Self(sim, Placed::default())
+        }
+        /// What a call moved, spawned and made ahead, and what the next pair
+        /// removed. Exactly `objects` must show.
+        fn place(&mut self, objects: &[Rigid], coming: &[Rigid]) -> [usize; 4] {
+            let Self(sim, placed) = self;
+            let touched = sim.edit(|w| placed.settle(w, objects, coming));
+            let removed = sim.edit(|w| placed.trim(w));
+            let world = sim.world();
+            let held: Vec<Rigid> = (placed.order.iter())
+                .map(|(_, e)| *world.require::<Rigid>(*e))
+                .collect();
+            assert!(held == objects);
+            let all: Vec<Rigid> = world.query::<&Rigid>().iter().map(|(_, r)| *r).collect();
+            assert_eq!(all.iter().filter(|r| !sizeless(r)).count(), objects.len());
+            assert_eq!(all.len(), placed.total);
+            [touched.moved, touched.spawned, touched.ahead, removed]
+        }
+    }
+
+    fn at(name: &str, x: f32) -> Rigid {
+        Rigid::named(
+            name,
+            Pose {
+                translation: Vec3::new(x, 0., 0.),
+                ..Pose::IDENTITY
+            },
+        )
+    }
+
+    #[test]
+    fn only_what_changed_is_written() {
+        let mut room = Room::new();
+        let [a, b, c] = [at("a", 0.), at("b", 1.), at("c", 2.)];
+        assert_eq!(room.place(&[a, b, c], &[]), [0, 3, 0, 0]);
+        assert_eq!(room.place(&[a, b, c], &[]), [0, 0, 0, 0]);
+        assert_eq!(room.place(&[a, at("b", 1.5), c], &[]), [1, 0, 0, 0]);
+        // The rest of the list moves up, but keeps its entities. Only the one
+        // that left is hidden, and the next pair removes it.
+        assert_eq!(room.place(&[a, c], &[]), [1, 0, 0, 1]);
+        assert_eq!(room.place(&[a, b, c], &[]), [0, 1, 0, 0]);
+        // The same models in another order.
+        assert_eq!(room.place(&[c, a, b], &[]), [0, 0, 0, 0]);
+        assert_eq!(room.place(&[], &[]), [3, 0, 0, 3]);
+    }
+
+    fn world(name: &str, count: usize) -> Vec<Rigid> {
+        (0..count)
+            .map(|i| at(&format!("{name}{}", i % 7), i as f32))
+            .collect()
+    }
+
+    #[test]
+    fn a_scene_that_was_announced_only_has_to_move() {
+        let mut room = Room::new();
+        let (old, new) = (world("old", 100), world("new", 100));
+        assert_eq!(room.place(&old, &[]), [0, 100, 0, 0]);
+        assert_eq!(room.place(&old, &new), [0, 0, BATCH, 0]);
+        assert_eq!(room.place(&old, &new), [0, 0, BATCH, 0]);
+        assert_eq!(room.place(&old, &new), [0, 0, 100 - 2 * BATCH, 0]);
+        assert_eq!(room.place(&old, &new), [0, 0, 0, 0]);
+        // Everything old goes and everything new comes, with nothing to make.
+        assert_eq!(room.place(&new, &[]), [200, 0, 0, BATCH]);
+        assert_eq!(room.place(&new, &[]), [0, 0, 0, BATCH]);
+        assert_eq!(room.place(&new, &[]), [0, 0, 0, 100 - 2 * BATCH]);
+        // Another choice before the change removes what is not needed.
+        room.place(&new, &old);
+        let other = [at("other", 0.)];
+        assert_eq!(room.place(&new, &other), [0, 0, 1, BATCH]);
+        assert_eq!(room.place(&new, &other), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn old_models_go_even_if_place_is_called_only_for_changes() {
+        let mut room = Room::new();
+        for i in 0..5 {
+            room.place(&world(&format!("scene{i}-"), 200), &[]);
+            // Then only pairs, as many as it takes.
+            let Room(sim, placed) = &mut room;
+            while sim.edit(|w| placed.trim(w)) > 0 {}
+            assert_eq!(placed.total, 200);
+        }
+        // Another scene with every pair must not pile up without end.
+        for i in 0..200 {
+            room.place(&world(&format!("all{i}-"), 200), &[]);
+        }
+        assert!(room.1.total < 18 * 200, "{}", room.1.total);
+    }
+
+    #[test]
+    fn what_has_no_size_need_not_move() {
+        let mut room = Sim::new::<Stage>(false, 1, Identity::default()).unwrap();
+        let mut placed = Placed::default();
+        let mut place = |objects: &[Rigid]| room.edit(|w| placed.settle(w, objects, &[])).moved;
+        place(&[unseen(at("a", 0.))]);
+        assert_eq!(place(&[unseen(at("a", 5.))]), 0);
+        assert_eq!(place(&[at("a", 5.)]), 1);
+        assert_eq!(place(&[unseen(at("a", 5.))]), 1);
+        assert_eq!(place(&[]), 0);
+    }
 }
 
 #[test]
 fn single_sample_commands_cannot_qualify_as_multisampled() {
     let frames = bake_frames(Output::Shared).unwrap();
-    verify_samples(&frames, SampleCount::One).unwrap();
+    let verify = |count| {
+        let mut check = Samples::default();
+        (frames.iter().enumerate()).try_for_each(|(eye, frame)| check.verify(eye, frame, count))
+    };
+    verify(SampleCount::One).unwrap();
     for count in [SampleCount::Two, SampleCount::Four] {
-        assert!(verify_samples(&frames, count).is_err());
+        assert!(verify(count).is_err());
     }
 }
 
@@ -508,5 +782,10 @@ pub fn bake_variant(
     let eye = EyeCamera::frustum(Pose::IDENTITY, [-1., 1., -1., 1.], 0.04, [256, 256]).unwrap();
     let mut scene = Scene::build(solids, samples, pack)?;
     scene.place(objects)?;
-    scene.source([eye; 2], &[model], output)
+    let mut pair = Vec::with_capacity(2);
+    scene.source([eye; 2], &[model], output, |frame| {
+        pair.push(frame);
+        Ok(())
+    })?;
+    pair.try_into().map_err(|_| "missing eye frame".into())
 }
