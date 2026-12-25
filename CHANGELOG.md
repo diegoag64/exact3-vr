@@ -2,6 +2,8 @@
 
 ## 0.2.0 candidate (unreleased)
 
+- Add `Headset::run_each_eye` and `Scene::each_frame` to submit the left eye while the right is still being built. The other run methods and `Scene::frames` behave as before.
+- Redeclare only the placed models that changed since the last pair.
 - Resolve SDK tags to commits for project creation and paired upgrades.
 - Share grip, socket selection, ray hits and throw decisions across projects.
 - Add Studio as an optional native starter with desktop replay and scripted OpenXR checks.

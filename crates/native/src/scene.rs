@@ -135,6 +135,25 @@ impl Game for Stage {
         ));
     }
 }
+/// Make the placed entities match `objects`, in order. Only a write marks an
+/// entity changed, so leave the others alone. Returns how many were written.
+fn settle(w: &mut World, placed: &mut Vec<Entity>, objects: &[Rigid]) -> usize {
+    for entity in placed.drain(objects.len().min(placed.len())..) {
+        w.despawn(entity);
+    }
+    let mut written = objects.len() - placed.len();
+    for (entity, object) in placed.iter().zip(objects) {
+        if *w.require::<Rigid>(*entity) != *object {
+            w.insert(*entity, *object);
+            written += 1;
+        }
+    }
+    for object in &objects[placed.len()..] {
+        placed.push(w.spawn((*object,)));
+    }
+    written
+}
+
 pub struct Scene {
     sim: Sim,
     renderer: Renderer,
@@ -255,20 +274,7 @@ impl Scene {
             }
         }
         let placed = &mut self.placed;
-        self.sim.edit(|w| {
-            for entity in placed.drain(objects.len().min(placed.len())..) {
-                w.despawn(entity);
-            }
-            for (entity, object) in placed.iter().zip(objects) {
-                // Only a write marks the entity changed.
-                if *w.require::<Rigid>(*entity) != *object {
-                    w.insert(*entity, *object);
-                }
-            }
-            for object in &objects[placed.len()..] {
-                placed.push(w.spawn((*object,)));
-            }
-        });
+        self.sim.edit(|w| settle(w, placed, objects));
         Ok(())
     }
 
@@ -280,8 +286,26 @@ impl Scene {
         models: &[Model],
         output: Output,
     ) -> Result<[Frame; 2], String> {
-        let mut frames = self.source(eyes, models, output)?;
-        for frame in &mut frames {
+        let mut pair = Vec::with_capacity(2);
+        self.each_frame(eyes, models, output, |frame| {
+            pair.push(frame);
+            Ok(())
+        })?;
+        pair.try_into().map_err(|_| "missing eye frame".into())
+    }
+
+    /// Like frames, but hand over each eye as soon as it is built, left first.
+    /// Submitting the left eye at once lets the GPU start on it while the CPU
+    /// builds the right. After an error in `draw`, discard the scene: its next
+    /// frames would build on commands that the device never saw.
+    pub fn each_frame(
+        &mut self,
+        eyes: [EyeCamera; 2],
+        models: &[Model],
+        output: Output,
+        mut draw: impl FnMut(Frame) -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.source(eyes, models, output, |mut frame| {
             for cmd in &mut frame.commands {
                 if let Command::CreateShaderModule(h, span, caps) = cmd {
                     let i = span.offset as usize;
@@ -295,15 +319,16 @@ impl Scene {
                     );
                 }
             }
-        }
-        Ok(frames)
+            draw(frame)
+        })
     }
     fn source(
         &mut self,
         eyes: [EyeCamera; 2],
         models: &[Model],
         output: Output,
-    ) -> Result<[Frame; 2], String> {
+        mut draw: impl FnMut(Frame) -> Result<(), String>,
+    ) -> Result<(), String> {
         let fits = [Projection::fit(eyes[0])?, Projection::fit(eyes[1])?];
         let sizes = fits.map(|p| p.pixels);
         let old = self.targets;
@@ -340,7 +365,8 @@ impl Scene {
         let [left, right] = &mut self.views;
         self.renderer
             .advance(&mut self.sim, &mut [left, right], 1, &Settings::default());
-        let frames = std::array::from_fn(|i| {
+        let mut check = (old.is_none() && self.assets.is_some()).then(Samples::default);
+        for i in 0..2 {
             let target = Handle::new(base + i as u32, 1);
             let present = PresentTarget::SharedTexture(target);
             let mut f = if self.assets.is_some() {
@@ -414,13 +440,13 @@ impl Scene {
                     into: 1,
                 });
             }
-            f
-        });
-        if old.is_none() && self.assets.is_some() {
-            verify_samples(&frames, self.samples)?;
+            if let Some(check) = &mut check {
+                check.verify(i, &f, self.samples)?;
+            }
+            draw(f)?;
         }
         self.targets = Some((sizes, base, output));
-        Ok(frames)
+        Ok(())
     }
 
     /// Sample count confirmed against both asset scene passes on the first
@@ -432,10 +458,14 @@ impl Scene {
 
 // Both eyes can share the same allocation. Inspect the first pair in
 // submission order so a view declared by the left eye is visible to the right.
-fn verify_samples(frames: &[Frame; 2], expected: SampleCount) -> Result<(), String> {
-    let mut textures = Vec::new();
-    let mut views = Vec::new();
-    for (eye, frame) in frames.iter().enumerate() {
+#[derive(Default)]
+struct Samples {
+    textures: Vec<(Handle<Texture>, SampleCount)>,
+    views: Vec<(Handle<TextureView>, Handle<Texture>)>,
+}
+impl Samples {
+    fn verify(&mut self, eye: usize, frame: &Frame, expected: SampleCount) -> Result<(), String> {
+        let Self { textures, views } = self;
         let mut scene = None;
         for cmd in &frame.commands {
             match cmd {
@@ -470,16 +500,53 @@ fn verify_samples(frames: &[Frame; 2], expected: SampleCount) -> Result<(), Stri
                 samples(color.view), color.resolve.and_then(samples)
             ));
         }
+        Ok(())
     }
-    Ok(())
+}
+
+#[test]
+fn placing_models_writes_only_what_changed() {
+    let mut sim = Sim::new::<Stage>(false, 1, Identity::default()).unwrap();
+    let mut placed = Vec::new();
+    let at = |name: &str, x: f32| {
+        Rigid::named(
+            name,
+            Pose {
+                translation: Vec3::new(x, 0., 0.),
+                ..Pose::IDENTITY
+            },
+        )
+    };
+    let [a, b, c] = [at("a", 0.), at("b", 1.), at("c", 2.)];
+    for (objects, expected) in [
+        (vec![a, b, c], 3),
+        (vec![a, b, c], 0),
+        // One moves, then one becomes another model in the same place.
+        (vec![a, at("b", 1.5), c], 1),
+        (vec![a, at("d", 1.5), c], 1),
+        (vec![a], 0),
+        (vec![c, b], 2),
+        (vec![], 0),
+        (vec![b], 1),
+    ] {
+        assert_eq!(sim.edit(|w| settle(w, &mut placed, &objects)), expected);
+        let world = sim.world();
+        let held: Vec<Rigid> = placed.iter().map(|e| *world.require::<Rigid>(*e)).collect();
+        assert!(held == objects);
+        assert_eq!(world.query::<&Rigid>().iter().count(), objects.len());
+    }
 }
 
 #[test]
 fn single_sample_commands_cannot_qualify_as_multisampled() {
     let frames = bake_frames(Output::Shared).unwrap();
-    verify_samples(&frames, SampleCount::One).unwrap();
+    let verify = |count| {
+        let mut check = Samples::default();
+        (frames.iter().enumerate()).try_for_each(|(eye, frame)| check.verify(eye, frame, count))
+    };
+    verify(SampleCount::One).unwrap();
     for count in [SampleCount::Two, SampleCount::Four] {
-        assert!(verify_samples(&frames, count).is_err());
+        assert!(verify(count).is_err());
     }
 }
 
@@ -521,5 +588,10 @@ pub fn bake_variant(
     let eye = EyeCamera::frustum(Pose::IDENTITY, [-1., 1., -1., 1.], 0.04, [256, 256]).unwrap();
     let mut scene = Scene::build(solids, samples, pack)?;
     scene.place(objects)?;
-    scene.source([eye; 2], &[model], output)
+    let mut pair = Vec::with_capacity(2);
+    scene.source([eye; 2], &[model], output, |frame| {
+        pair.push(frame);
+        Ok(())
+    })?;
+    pair.try_into().map_err(|_| "missing eye frame".into())
 }

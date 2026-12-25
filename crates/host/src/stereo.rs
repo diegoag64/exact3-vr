@@ -322,6 +322,29 @@ impl Headset {
             &mut Layers<'_>,
         ) -> Result<Option<[Frame; 2]>>,
     ) -> Result<()> {
+        self.run_each_eye(focus, |pair, haptic, layers, submit| {
+            let Some(frames) = render(pair, haptic, layers)? else {
+                return Ok(false);
+            };
+            frames.iter().try_for_each(submit)?;
+            Ok(true)
+        })
+    }
+
+    /// Like run_with_layers, but the callback submits the left eye and then the
+    /// right itself, each as soon as it is built. The GPU can then work on the
+    /// left eye while the CPU builds the right. Submit exactly two frames and
+    /// return true, or return false to request exit.
+    pub fn run_each_eye(
+        self,
+        focus: impl FnMut(bool),
+        mut render: impl FnMut(
+            StereoFrame,
+            &mut dyn FnMut(&str),
+            &mut Layers<'_>,
+            &mut dyn FnMut(&Frame) -> Result<()>,
+        ) -> Result<bool>,
+    ) -> Result<()> {
         self.gpu.lifecycle.ensure_live()?;
         let instance = self.session.instance();
         if !instance
@@ -499,7 +522,8 @@ impl Active {
             StereoFrame,
             &mut dyn FnMut(&str),
             &mut Layers<'_>,
-        ) -> Result<Option<[Frame; 2]>>,
+            &mut dyn FnMut(&Frame) -> Result<()>,
+        ) -> Result<bool>,
     ) -> Result<()> {
         let validation = self.host.validation;
         #[cfg(windows)]
@@ -665,7 +689,9 @@ impl Active {
                     replies: device.poll(),
                 };
                 let mut layers = self.pool.begin(session, system, self.eyes[0].format);
-                let Some(frames) = render(
+                let mut drawn = 0;
+                let eyes = &mut self.eyes;
+                let going = render(
                     input,
                     &mut |request| {
                         if focused {
@@ -673,8 +699,15 @@ impl Active {
                         }
                     },
                     &mut layers,
-                )?
-                else {
+                    &mut |frame| {
+                        let eye = eyes.get_mut(drawn).ok_or("more than two eye frames")?;
+                        eye.draw(device, submissions[drawn], frame)?;
+                        drawn += 1;
+                        Ok(())
+                    },
+                )?;
+                serial += drawn as u64;
+                if !going {
                     focus.set(false);
                     session.request_exit()?;
                     #[cfg(target_os = "android")]
@@ -683,11 +716,10 @@ impl Active {
                     }
                     exiting = true;
                     return Ok(None);
-                };
-                for ((eye, id), frame) in self.eyes.iter_mut().zip(submissions).zip(&frames) {
-                    eye.draw(device, id, frame)?;
                 }
-                serial += frames.len() as u64;
+                if drawn != 2 {
+                    return Err("missing eye frame".into());
+                }
                 self.pool.upload(device, &mut serial)?;
                 Ok(Some(views))
             })();

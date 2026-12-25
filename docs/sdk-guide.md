@@ -119,7 +119,7 @@ exact-game-core = { git = "https://github.com/expo/exact.git", rev = "25a4c39bec
 
 - [Input](../crates/xr) works on its own. Register `exact_game_xr::list()`, insert an `XrInput` resource, queue each sample, then call `XrFrame::read` in the tick. See the [room simulation](../crates/host/examples/tracking/room.rs).
 - [The host](../crates/host) re-exports `input` and `gpu`. Open the headset through the [Windows loader](../crates/host/src/windows.rs) or [Android entry point](../crates/host/examples/vk_quest.rs). Keep Android JNI arguments and the session on the activity's render thread.
-- `Headset::run_stereo` supplies one predicted pair at a time. Return two Exact GPU frames in left/right order, each presenting a shared texture. Return `None` to request exit. Use `run_with_focus` to handle focus changes between rendered frames. Coordinates use metres, +Y up and −Z forward.
+- `Headset::run_stereo` supplies one predicted pair at a time. Return two Exact GPU frames in left/right order, each presenting a shared texture. Return `None` to request exit. Use `run_with_focus` to handle focus changes between rendered frames. Use `run_each_eye` with `Scene::each_frame` to submit the left eye before building the right. Coordinates use metres, +Y up and −Z forward.
 
 ## Try the tracking room on hardware
 
