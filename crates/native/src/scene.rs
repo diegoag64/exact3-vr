@@ -135,7 +135,8 @@ impl Game for Stage {
         ));
     }
 }
-/// The most models to make ready or to remove in one call of place.
+/// The most models to make ready in one call of place. As many spares may go
+/// with each pair, or more if there are very many.
 const BATCH: usize = 48;
 
 /// The entities of one model. Those past `used` are spare and have no size.
@@ -164,7 +165,7 @@ struct Placed {
 struct Touched {
     moved: usize,
     spawned: usize,
-    removed: usize,
+    ahead: usize,
 }
 
 fn unseen(object: Rigid) -> Rigid {
@@ -180,8 +181,8 @@ fn sizeless(object: &Rigid) -> bool {
 }
 
 impl Placed {
-    /// Show `objects` and nothing else. Then make spares for `coming`, or
-    /// remove the ones that nobody waits for, a few at a time.
+    /// Show `objects` and nothing else. Then make spares for `coming`, a few at
+    /// a time.
     fn settle(&mut self, w: &mut World, objects: &[Rigid], coming: &[Rigid]) -> Touched {
         let mut touched = Touched::default();
         let ids = self.order.iter().map(|(id, _)| *id);
@@ -198,33 +199,33 @@ impl Placed {
                 touched.moved += 1;
             }
         }
-        let mut left = BATCH;
-        if !coming.is_empty() {
-            self.pools.values_mut().for_each(|pool| pool.wanted = 0);
-            for object in coming {
-                let pool = self.pools.entry(object.id).or_default();
-                pool.wanted += 1;
-                if pool.wanted > pool.entities.len() && left > 0 {
-                    pool.entities.push(w.spawn((unseen(*object),)));
-                    self.total += 1;
-                    touched.spawned += 1;
-                    left -= 1;
-                }
-            }
-        }
-        // A call that changed the list has enough to do.
-        if same && self.total > self.order.len() {
-            for pool in self.pools.values_mut() {
-                let wanted = if coming.is_empty() { 0 } else { pool.wanted };
-                while left > 0 && pool.entities.len() > pool.used.max(wanted) {
-                    w.despawn(pool.entities.pop().expect("a spare entity"));
-                    self.total -= 1;
-                    touched.removed += 1;
-                    left -= 1;
-                }
+        self.pools.values_mut().for_each(|pool| pool.wanted = 0);
+        for object in coming {
+            let pool = self.pools.entry(object.id).or_default();
+            pool.wanted += 1;
+            if pool.wanted > pool.entities.len() && touched.ahead < BATCH {
+                pool.entities.push(w.spawn((unseen(*object),)));
+                self.total += 1;
+                touched.ahead += 1;
             }
         }
         touched
+    }
+
+    /// Remove some of the spares that nobody waits for, and return how many.
+    /// Every pair does this, so they go even if place is not called again. A
+    /// share of them keeps a scene that always changes from piling them up.
+    fn trim(&mut self, w: &mut World) -> usize {
+        let spare = self.total - self.order.len();
+        let mut left = BATCH.max(spare / 16).min(spare);
+        for pool in self.pools.values_mut() {
+            while left > 0 && pool.entities.len() > pool.used.max(pool.wanted) {
+                w.despawn(pool.entities.pop().expect("a spare entity"));
+                self.total -= 1;
+                left -= 1;
+            }
+        }
+        spare - (self.total - self.order.len())
     }
 
     fn assign(&mut self, w: &mut World, objects: &[Rigid], touched: &mut Touched) {
@@ -458,11 +459,14 @@ impl Scene {
         if base + 1 >= exact_game_render_core::HANDLE_BASE {
             return Err("host texture ids exhausted".into());
         }
+        let placed = &mut self.placed;
         self.sim.edit(|w| {
             let mut display = w.resource_mut::<Display>();
             display.eyes = fits.map(Into::into);
             display.models.clear();
             display.models.extend_from_slice(models);
+            drop(display);
+            placed.trim(w);
         });
         for (view, [w, h]) in self.views.iter_mut().zip(sizes) {
             if view.size_pixels() != [w, h] {
@@ -627,10 +631,12 @@ mod placing {
             let sim = Sim::new::<Stage>(false, 1, Identity::default()).unwrap();
             Self(sim, Placed::default())
         }
-        /// What a call moved, spawned and removed. Exactly `objects` must show.
-        fn place(&mut self, objects: &[Rigid], coming: &[Rigid]) -> [usize; 3] {
+        /// What a call moved, spawned and made ahead, and what the next pair
+        /// removed. Exactly `objects` must show.
+        fn place(&mut self, objects: &[Rigid], coming: &[Rigid]) -> [usize; 4] {
             let Self(sim, placed) = self;
             let touched = sim.edit(|w| placed.settle(w, objects, coming));
+            let removed = sim.edit(|w| placed.trim(w));
             let world = sim.world();
             let held: Vec<Rigid> = (placed.order.iter())
                 .map(|(_, e)| *world.require::<Rigid>(*e))
@@ -639,7 +645,7 @@ mod placing {
             let all: Vec<Rigid> = world.query::<&Rigid>().iter().map(|(_, r)| *r).collect();
             assert_eq!(all.iter().filter(|r| !sizeless(r)).count(), objects.len());
             assert_eq!(all.len(), placed.total);
-            [touched.moved, touched.spawned, touched.removed]
+            [touched.moved, touched.spawned, touched.ahead, removed]
         }
     }
 
@@ -657,18 +663,59 @@ mod placing {
     fn only_what_changed_is_written() {
         let mut room = Room::new();
         let [a, b, c] = [at("a", 0.), at("b", 1.), at("c", 2.)];
-        assert_eq!(room.place(&[a, b, c], &[]), [0, 3, 0]);
-        assert_eq!(room.place(&[a, b, c], &[]), [0, 0, 0]);
-        assert_eq!(room.place(&[a, at("b", 1.5), c], &[]), [1, 0, 0]);
-        // The rest of the list moves up, but keeps its entities. The one that
-        // left is hidden at once and removed later.
-        assert_eq!(room.place(&[a, c], &[]), [1, 0, 0]);
-        assert_eq!(room.place(&[a, c], &[]), [0, 0, 1]);
-        assert_eq!(room.place(&[a, b, c], &[]), [0, 1, 0]);
+        assert_eq!(room.place(&[a, b, c], &[]), [0, 3, 0, 0]);
+        assert_eq!(room.place(&[a, b, c], &[]), [0, 0, 0, 0]);
+        assert_eq!(room.place(&[a, at("b", 1.5), c], &[]), [1, 0, 0, 0]);
+        // The rest of the list moves up, but keeps its entities. Only the one
+        // that left is hidden, and the next pair removes it.
+        assert_eq!(room.place(&[a, c], &[]), [1, 0, 0, 1]);
+        assert_eq!(room.place(&[a, b, c], &[]), [0, 1, 0, 0]);
         // The same models in another order.
-        assert_eq!(room.place(&[c, a, b], &[]), [0, 0, 0]);
-        assert_eq!(room.place(&[], &[]), [3, 0, 0]);
-        assert_eq!(room.place(&[], &[]), [0, 0, 3]);
+        assert_eq!(room.place(&[c, a, b], &[]), [0, 0, 0, 0]);
+        assert_eq!(room.place(&[], &[]), [3, 0, 0, 3]);
+    }
+
+    fn world(name: &str, count: usize) -> Vec<Rigid> {
+        (0..count)
+            .map(|i| at(&format!("{name}{}", i % 7), i as f32))
+            .collect()
+    }
+
+    #[test]
+    fn a_scene_that_was_announced_only_has_to_move() {
+        let mut room = Room::new();
+        let (old, new) = (world("old", 100), world("new", 100));
+        assert_eq!(room.place(&old, &[]), [0, 100, 0, 0]);
+        assert_eq!(room.place(&old, &new), [0, 0, BATCH, 0]);
+        assert_eq!(room.place(&old, &new), [0, 0, BATCH, 0]);
+        assert_eq!(room.place(&old, &new), [0, 0, 100 - 2 * BATCH, 0]);
+        assert_eq!(room.place(&old, &new), [0, 0, 0, 0]);
+        // Everything old goes and everything new comes, with nothing to make.
+        assert_eq!(room.place(&new, &[]), [200, 0, 0, BATCH]);
+        assert_eq!(room.place(&new, &[]), [0, 0, 0, BATCH]);
+        assert_eq!(room.place(&new, &[]), [0, 0, 0, 100 - 2 * BATCH]);
+        // Another choice before the change removes what is not needed.
+        room.place(&new, &old);
+        let other = [at("other", 0.)];
+        assert_eq!(room.place(&new, &other), [0, 0, 1, BATCH]);
+        assert_eq!(room.place(&new, &other), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn old_models_go_even_if_place_is_called_only_for_changes() {
+        let mut room = Room::new();
+        for i in 0..5 {
+            room.place(&world(&format!("scene{i}-"), 200), &[]);
+            // Then only pairs, as many as it takes.
+            let Room(sim, placed) = &mut room;
+            while sim.edit(|w| placed.trim(w)) > 0 {}
+            assert_eq!(placed.total, 200);
+        }
+        // Another scene with every pair must not pile up without end.
+        for i in 0..200 {
+            room.place(&world(&format!("all{i}-"), 200), &[]);
+        }
+        assert!(room.1.total < 18 * 200, "{}", room.1.total);
     }
 
     #[test]
@@ -681,32 +728,6 @@ mod placing {
         assert_eq!(place(&[at("a", 5.)]), 1);
         assert_eq!(place(&[unseen(at("a", 5.))]), 1);
         assert_eq!(place(&[]), 0);
-    }
-
-    #[test]
-    fn a_scene_that_was_announced_only_has_to_move() {
-        let mut room = Room::new();
-        let world = |name: &str| -> Vec<Rigid> {
-            (0..100)
-                .map(|i| at(&format!("{name}{}", i % 7), i as f32))
-                .collect()
-        };
-        let (old, new) = (world("old"), world("new"));
-        assert_eq!(room.place(&old, &[]), [0, 100, 0]);
-        assert_eq!(room.place(&old, &new), [0, BATCH, 0]);
-        assert_eq!(room.place(&old, &new), [0, BATCH, 0]);
-        assert_eq!(room.place(&old, &new), [0, 100 - 2 * BATCH, 0]);
-        assert_eq!(room.place(&old, &new), [0, 0, 0]);
-        // Everything old goes and everything new comes, with nothing to make.
-        assert_eq!(room.place(&new, &[]), [200, 0, 0]);
-        assert_eq!(room.place(&new, &[]), [0, 0, BATCH]);
-        assert_eq!(room.place(&new, &[]), [0, 0, BATCH]);
-        assert_eq!(room.place(&new, &[]), [0, 0, 100 - 2 * BATCH]);
-        // Another choice before the change removes what is not needed.
-        room.place(&new, &old);
-        assert_eq!(room.place(&new, &[at("other", 0.)]), [0, 1, BATCH - 1]);
-        assert_eq!(room.place(&new, &[at("other", 0.)]), [0, 0, 1]);
-        assert_eq!(room.place(&new, &[at("other", 0.)]), [0, 0, 0]);
     }
 }
 
