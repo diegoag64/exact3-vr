@@ -8,8 +8,8 @@ use exact_game_3d::{MaterialId, ShapeId, Solid, Solids, Sun};
 use exact_game_core::{
     components,
     math::{Pose, Vec2, Vec3},
-    Camera, Data, Game, Identity, Input, Lens, Present, Read, Registration, Settings, Sim, View,
-    ViewId, ViewTick, World,
+    Camera, Data, Entity, Game, Identity, Input, Lens, Present, Read, Registration, Settings, Sim,
+    View, ViewId, ViewTick, World,
 };
 use exact_game_quest_vulkan::{gpu::*, EyeCamera};
 use exact_game_render_core::{PassTarget, Place, Renderer, ScheduledPass, TARGET_FORMAT};
@@ -39,7 +39,7 @@ pub struct Assets<'a> {
     pub groups: &'a [&'a str],
 }
 
-#[derive(Clone, Copy, Data)]
+#[derive(Clone, Copy, PartialEq, Data)]
 pub struct Rigid {
     pub pose: Pose,
     id: u64,
@@ -82,10 +82,10 @@ struct Display {
     eyes: [LensData; 2],
     #[data(owned)]
     models: Vec<Model>,
-    #[data(owned)]
-    rigid: Vec<Rigid>,
 }
-components! {resources:[Display],}
+// Each placed asset is its own entity, so that present redeclares only the
+// ones that moved or changed model since the last pair.
+components! {saved:[Rigid], resources:[Display],}
 struct Stage;
 impl Game for Stage {
     type Args = bool;
@@ -105,7 +105,6 @@ impl Game for Stage {
                 fov: 1.,
             }; 2],
             models: Vec::new(),
-            rigid: Vec::new(),
         });
     }
     fn tick(_: &mut World, _: &Input, _: &bool) {}
@@ -115,16 +114,17 @@ impl Game for Stage {
                 Sun::new(Vec3::new(-0.3, -0.7, -1.).normalize_or_zero(), 4.)
                     .shadows(w.resource::<Display>().shadows),
             );
-            for (i, m) in w.resource::<Display>().rigid.iter().enumerate() {
-                out.instance(&[1u32, i as u32])
-                    .look(Place(m.pose))
-                    .look(ModelLook::of(AssetId(m.id)));
-            }
             for (i, m) in w.resource::<Display>().models.iter().enumerate() {
                 out.instance(&(i as u32))
                     .look(Place(m.pose))
                     .look(Solid::new(ShapeId(m.shape), MaterialId(m.material)));
             }
+        });
+        p.each::<Rigid>(w, |_, m, out| {
+            // An instance, since an entity's own look takes no Place.
+            out.instance("model")
+                .look(Place(m.pose))
+                .look(ModelLook::of(AssetId(m.id)));
         });
     }
     fn view(w: &Read, v: &mut ViewTick) {
@@ -140,6 +140,8 @@ pub struct Scene {
     renderer: Renderer,
     samples: SampleCount,
     assets: Option<ModelAssets>,
+    /// The entity of each placed asset, in the caller's order.
+    placed: Vec<Entity>,
     views: [View; 2],
     targets: Option<([[u32; 2]; 2], u32, Output)>,
 }
@@ -233,6 +235,7 @@ impl Scene {
             renderer,
             samples,
             assets,
+            placed: Vec::new(),
             views: [
                 view(0),
                 view(1).with_anchor("right", exact_game_core::Rect::default()),
@@ -251,10 +254,20 @@ impl Scene {
                 return Err(format!("unavailable rigid model {}", object.id));
             }
         }
+        let placed = &mut self.placed;
         self.sim.edit(|w| {
-            let mut d = w.resource_mut::<Display>();
-            d.rigid.clear();
-            d.rigid.extend_from_slice(objects);
+            for entity in placed.drain(objects.len().min(placed.len())..) {
+                w.despawn(entity);
+            }
+            for (entity, object) in placed.iter().zip(objects) {
+                // Only a write marks the entity changed.
+                if *w.require::<Rigid>(*entity) != *object {
+                    w.insert(*entity, *object);
+                }
+            }
+            for object in &objects[placed.len()..] {
+                placed.push(w.spawn((*object,)));
+            }
         });
         Ok(())
     }
