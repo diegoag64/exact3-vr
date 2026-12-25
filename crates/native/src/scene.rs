@@ -135,23 +135,129 @@ impl Game for Stage {
         ));
     }
 }
-/// Make the placed entities match `objects`, in order. Only a write marks an
-/// entity changed, so leave the others alone. Returns how many were written.
-fn settle(w: &mut World, placed: &mut Vec<Entity>, objects: &[Rigid]) -> usize {
-    for entity in placed.drain(objects.len().min(placed.len())..) {
-        w.despawn(entity);
+/// The most models to make ready or to remove in one call of place.
+const BATCH: usize = 48;
+
+/// The entities of one model. Those past `used` are spare and have no size.
+#[derive(Default)]
+struct Pool {
+    entities: Vec<Entity>,
+    used: usize,
+    wanted: usize,
+}
+
+/// Which entity shows each placed model. Moving an entity is cheap, but giving
+/// it another model is not. So an entity keeps its model for life, and objects
+/// that come and go never pass theirs on to the rest of the list.
+#[derive(Default)]
+struct Placed {
+    /// The model and entity of every object, in the caller's order.
+    order: Vec<(u64, Entity)>,
+    // Ordered, so that the same calls always lead to the same entities.
+    pools: std::collections::BTreeMap<u64, Pool>,
+    /// Entities in all pools.
+    total: usize,
+}
+
+/// How many entities one call touched.
+#[derive(Debug, Default, PartialEq)]
+struct Touched {
+    moved: usize,
+    spawned: usize,
+    removed: usize,
+}
+
+fn unseen(object: Rigid) -> Rigid {
+    let pose = Pose {
+        scale: Vec3::ZERO,
+        ..object.pose
+    };
+    Rigid { pose, ..object }
+}
+
+fn sizeless(object: &Rigid) -> bool {
+    object.pose.scale == Vec3::ZERO
+}
+
+impl Placed {
+    /// Show `objects` and nothing else. Then make spares for `coming`, or
+    /// remove the ones that nobody waits for, a few at a time.
+    fn settle(&mut self, w: &mut World, objects: &[Rigid], coming: &[Rigid]) -> Touched {
+        let mut touched = Touched::default();
+        let ids = self.order.iter().map(|(id, _)| *id);
+        let same = ids.eq(objects.iter().map(|o| o.id));
+        if !same {
+            self.assign(w, objects, &mut touched);
+        }
+        for ((_, entity), object) in self.order.iter().zip(objects) {
+            // Only a write marks an entity changed. Without a size, it does not
+            // matter where it is.
+            let held = *w.require::<Rigid>(*entity);
+            if held != *object && !(sizeless(&held) && sizeless(object)) {
+                w.insert(*entity, *object);
+                touched.moved += 1;
+            }
+        }
+        let mut left = BATCH;
+        if !coming.is_empty() {
+            self.pools.values_mut().for_each(|pool| pool.wanted = 0);
+            for object in coming {
+                let pool = self.pools.entry(object.id).or_default();
+                pool.wanted += 1;
+                if pool.wanted > pool.entities.len() && left > 0 {
+                    pool.entities.push(w.spawn((unseen(*object),)));
+                    self.total += 1;
+                    touched.spawned += 1;
+                    left -= 1;
+                }
+            }
+        }
+        // A call that changed the list has enough to do.
+        if same && self.total > self.order.len() {
+            for pool in self.pools.values_mut() {
+                let wanted = if coming.is_empty() { 0 } else { pool.wanted };
+                while left > 0 && pool.entities.len() > pool.used.max(wanted) {
+                    w.despawn(pool.entities.pop().expect("a spare entity"));
+                    self.total -= 1;
+                    touched.removed += 1;
+                    left -= 1;
+                }
+            }
+        }
+        touched
     }
-    let mut written = objects.len() - placed.len();
-    for (entity, object) in placed.iter().zip(objects) {
-        if *w.require::<Rigid>(*entity) != *object {
-            w.insert(*entity, *object);
-            written += 1;
+
+    fn assign(&mut self, w: &mut World, objects: &[Rigid], touched: &mut Touched) {
+        self.pools.values_mut().for_each(|pool| pool.used = 0);
+        for object in objects {
+            let pool = self.pools.entry(object.id).or_default();
+            pool.used += 1;
+            if pool.used > pool.entities.len() {
+                pool.entities.push(w.spawn((*object,)));
+                self.total += 1;
+                touched.spawned += 1;
+            }
+        }
+        for pool in self.pools.values_mut() {
+            // Exact draws the copies of a model by the number of their entity.
+            // Follow the caller's order, which settles where two surfaces meet.
+            pool.entities.sort_unstable_by_key(|e| e.index);
+            for entity in &pool.entities[pool.used..] {
+                let last = *w.require::<Rigid>(*entity);
+                if !sizeless(&last) {
+                    w.insert(*entity, unseen(last));
+                    touched.moved += 1;
+                }
+            }
+            pool.used = 0;
+        }
+        self.order.clear();
+        for object in objects {
+            let pool = self.pools.get_mut(&object.id).expect("counted above");
+            self.order.push((object.id, pool.entities[pool.used]));
+            pool.used += 1;
         }
     }
-    for object in &objects[placed.len()..] {
-        placed.push(w.spawn((*object,)));
-    }
-    written
 }
 
 pub struct Scene {
@@ -159,8 +265,7 @@ pub struct Scene {
     renderer: Renderer,
     samples: SampleCount,
     assets: Option<ModelAssets>,
-    /// The entity of each placed asset, in the caller's order.
-    placed: Vec<Entity>,
+    placed: Placed,
     views: [View; 2],
     targets: Option<([[u32; 2]; 2], u32, Output)>,
 }
@@ -254,7 +359,7 @@ impl Scene {
             renderer,
             samples,
             assets,
-            placed: Vec::new(),
+            placed: Placed::default(),
             views: [
                 view(0),
                 view(1).with_anchor("right", exact_game_core::Rect::default()),
@@ -264,7 +369,15 @@ impl Scene {
     }
     /// Replace the snapshot for both eyes. A missing asset leaves the old snapshot intact.
     pub fn place(&mut self, objects: &[Rigid]) -> Result<(), String> {
-        for object in objects {
+        self.place_ahead(objects, &[])
+    }
+
+    /// Like place, and also get ready for the models that a later call will
+    /// show. Name all of those in `coming`, in every call until then. Each call
+    /// prepares a few of them unseen, so that a change of the whole scene does
+    /// not cost one long frame. Their poses are only a guess of where they go.
+    pub fn place_ahead(&mut self, objects: &[Rigid], coming: &[Rigid]) -> Result<(), String> {
+        for object in objects.iter().chain(coming) {
             if !self
                 .assets
                 .as_ref()
@@ -274,7 +387,7 @@ impl Scene {
             }
         }
         let placed = &mut self.placed;
-        self.sim.edit(|w| settle(w, placed, objects));
+        self.sim.edit(|w| placed.settle(w, objects, coming));
         Ok(())
     }
 
@@ -504,11 +617,33 @@ impl Samples {
     }
 }
 
-#[test]
-fn placing_models_writes_only_what_changed() {
-    let mut sim = Sim::new::<Stage>(false, 1, Identity::default()).unwrap();
-    let mut placed = Vec::new();
-    let at = |name: &str, x: f32| {
+#[cfg(test)]
+mod placing {
+    use super::*;
+
+    struct Room(Sim, Placed);
+    impl Room {
+        fn new() -> Self {
+            let sim = Sim::new::<Stage>(false, 1, Identity::default()).unwrap();
+            Self(sim, Placed::default())
+        }
+        /// What a call moved, spawned and removed. Exactly `objects` must show.
+        fn place(&mut self, objects: &[Rigid], coming: &[Rigid]) -> [usize; 3] {
+            let Self(sim, placed) = self;
+            let touched = sim.edit(|w| placed.settle(w, objects, coming));
+            let world = sim.world();
+            let held: Vec<Rigid> = (placed.order.iter())
+                .map(|(_, e)| *world.require::<Rigid>(*e))
+                .collect();
+            assert!(held == objects);
+            let all: Vec<Rigid> = world.query::<&Rigid>().iter().map(|(_, r)| *r).collect();
+            assert_eq!(all.iter().filter(|r| !sizeless(r)).count(), objects.len());
+            assert_eq!(all.len(), placed.total);
+            [touched.moved, touched.spawned, touched.removed]
+        }
+    }
+
+    fn at(name: &str, x: f32) -> Rigid {
         Rigid::named(
             name,
             Pose {
@@ -516,24 +651,62 @@ fn placing_models_writes_only_what_changed() {
                 ..Pose::IDENTITY
             },
         )
-    };
-    let [a, b, c] = [at("a", 0.), at("b", 1.), at("c", 2.)];
-    for (objects, expected) in [
-        (vec![a, b, c], 3),
-        (vec![a, b, c], 0),
-        // One moves, then one becomes another model in the same place.
-        (vec![a, at("b", 1.5), c], 1),
-        (vec![a, at("d", 1.5), c], 1),
-        (vec![a], 0),
-        (vec![c, b], 2),
-        (vec![], 0),
-        (vec![b], 1),
-    ] {
-        assert_eq!(sim.edit(|w| settle(w, &mut placed, &objects)), expected);
-        let world = sim.world();
-        let held: Vec<Rigid> = placed.iter().map(|e| *world.require::<Rigid>(*e)).collect();
-        assert!(held == objects);
-        assert_eq!(world.query::<&Rigid>().iter().count(), objects.len());
+    }
+
+    #[test]
+    fn only_what_changed_is_written() {
+        let mut room = Room::new();
+        let [a, b, c] = [at("a", 0.), at("b", 1.), at("c", 2.)];
+        assert_eq!(room.place(&[a, b, c], &[]), [0, 3, 0]);
+        assert_eq!(room.place(&[a, b, c], &[]), [0, 0, 0]);
+        assert_eq!(room.place(&[a, at("b", 1.5), c], &[]), [1, 0, 0]);
+        // The rest of the list moves up, but keeps its entities. The one that
+        // left is hidden at once and removed later.
+        assert_eq!(room.place(&[a, c], &[]), [1, 0, 0]);
+        assert_eq!(room.place(&[a, c], &[]), [0, 0, 1]);
+        assert_eq!(room.place(&[a, b, c], &[]), [0, 1, 0]);
+        // The same models in another order.
+        assert_eq!(room.place(&[c, a, b], &[]), [0, 0, 0]);
+        assert_eq!(room.place(&[], &[]), [3, 0, 0]);
+        assert_eq!(room.place(&[], &[]), [0, 0, 3]);
+    }
+
+    #[test]
+    fn what_has_no_size_need_not_move() {
+        let mut room = Sim::new::<Stage>(false, 1, Identity::default()).unwrap();
+        let mut placed = Placed::default();
+        let mut place = |objects: &[Rigid]| room.edit(|w| placed.settle(w, objects, &[])).moved;
+        place(&[unseen(at("a", 0.))]);
+        assert_eq!(place(&[unseen(at("a", 5.))]), 0);
+        assert_eq!(place(&[at("a", 5.)]), 1);
+        assert_eq!(place(&[unseen(at("a", 5.))]), 1);
+        assert_eq!(place(&[]), 0);
+    }
+
+    #[test]
+    fn a_scene_that_was_announced_only_has_to_move() {
+        let mut room = Room::new();
+        let world = |name: &str| -> Vec<Rigid> {
+            (0..100)
+                .map(|i| at(&format!("{name}{}", i % 7), i as f32))
+                .collect()
+        };
+        let (old, new) = (world("old"), world("new"));
+        assert_eq!(room.place(&old, &[]), [0, 100, 0]);
+        assert_eq!(room.place(&old, &new), [0, BATCH, 0]);
+        assert_eq!(room.place(&old, &new), [0, BATCH, 0]);
+        assert_eq!(room.place(&old, &new), [0, 100 - 2 * BATCH, 0]);
+        assert_eq!(room.place(&old, &new), [0, 0, 0]);
+        // Everything old goes and everything new comes, with nothing to make.
+        assert_eq!(room.place(&new, &[]), [200, 0, 0]);
+        assert_eq!(room.place(&new, &[]), [0, 0, BATCH]);
+        assert_eq!(room.place(&new, &[]), [0, 0, BATCH]);
+        assert_eq!(room.place(&new, &[]), [0, 0, 100 - 2 * BATCH]);
+        // Another choice before the change removes what is not needed.
+        room.place(&new, &old);
+        assert_eq!(room.place(&new, &[at("other", 0.)]), [0, 1, BATCH - 1]);
+        assert_eq!(room.place(&new, &[at("other", 0.)]), [0, 0, 1]);
+        assert_eq!(room.place(&new, &[at("other", 0.)]), [0, 0, 0]);
     }
 }
 
