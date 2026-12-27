@@ -5,6 +5,7 @@ mod fixture;
 #[cfg(windows)]
 mod probe;
 mod room;
+mod timings;
 use exact_game_quest_vulkan::{
     self as host,
     gpu::{Capabilities, ReplyBody},
@@ -19,6 +20,7 @@ pub fn desktop() -> Result<()> {
     let bytes = std::fs::read(exe.with_file_name("native.vk"))?;
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
+        [mode] if mode == "--offscreen-counter" => probe::counter(&bytes),
         [mode, path] if mode == "--offscreen" => probe::run(&bytes, std::path::Path::new(path)),
         [tracking, unworn]
             if tracking == "--tracking"
@@ -30,7 +32,7 @@ pub fn desktop() -> Result<()> {
                 host::windows::open(
                     &exe.with_file_name("openxr_loader.dll"),
                     "Native Stereo",
-                    Capabilities::BASE_INSTANCE,
+                    timings::capabilities(Capabilities::BASE_INSTANCE),
                     true,
                 )?
             };
@@ -69,6 +71,21 @@ fn focus_must_remain_unbroken_after_startup() {
     assert!(focus.observe(false, 2).is_err());
 }
 
+fn observe_replies(replies: &[host::gpu::Reply], gpu: &mut Option<timings::Timings>) -> Result<()> {
+    for reply in replies {
+        match &reply.body {
+            ReplyBody::Fault { reason, .. } => return Err(reason.clone().into()),
+            ReplyBody::Refused(r) => return Err(format!("native frame refused {r:?}").into()),
+            ReplyBody::DeviceLost { .. } => return Err("native GPU device lost".into()),
+            _ => {}
+        }
+        if let Some(timings) = gpu {
+            timings.observe(reply);
+        }
+    }
+    Ok(())
+}
+
 fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
     #[cfg(target_os = "android")]
     if option_env!("EXACT_VK_SCRIPTED") != Some("1") {
@@ -94,14 +111,12 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
     let mut focus = ContinuousFocus::default();
     let mut steady = None;
     let mut costs = Vec::with_capacity(900);
-    headset.run_stereo(|mut pair| {
-        for reply in &pair.replies {
-            match &reply.body {
-                ReplyBody::Fault { reason, .. } => return Err(reason.clone().into()),
-                ReplyBody::Refused(r) => return Err(format!("native frame refused {r:?}").into()),
-                _ => {}
-            }
-        }
+    let mut gpu = timings::enabled().then(|| {
+        scene.record_pass_names();
+        timings::Timings::new(headset.gpu_generation())
+    });
+    let final_replies = headset.run_stereo_with_replies(|mut pair| {
+        observe_replies(&pair.replies, &mut gpu)?;
         focus.observe(pair.focused, pair.focus_epoch)?;
         if soak && steady.is_some_and(|t: std::time::Instant| t.elapsed().as_secs() >= 600) {
             host::log(
@@ -146,12 +161,16 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
                 );
             }
             if n >= 180 {
-                costs.push(start.elapsed().as_micros())
+                costs.push(start.elapsed().as_micros());
+                if let Some(timings) = &mut gpu {
+                    timings.track(pair.submissions, scene.pass_names().unwrap())?;
+                }
             }
             n += 1;
         }
         Ok(Some(frames))
     })?;
+    observe_replies(&final_replies, &mut gpu)?;
     if (!soak && n != 1080) || costs.is_empty() {
         return Err(format!("incomplete native run {n}").into());
     }
@@ -168,6 +187,9 @@ fn run(mut headset: Headset, bytes: &[u8]) -> Result<()> {
             false,
             &format!("NATIVE_COUNTER verified_samples={actual} ticket=done"),
         );
+    }
+    if let Some(timings) = gpu {
+        timings.report()?;
     }
     costs.sort_unstable();
     host::log(
@@ -197,7 +219,7 @@ pub unsafe extern "system" fn Java_dev_exact_quest_QuestActivity_run(
         if option_env!("EXACT_NATIVE_COUNTER") == Some("2") {
             caps = caps | Capabilities::SAMPLE_COUNT_TWO;
         }
-        android::run(env, activity, shaders, caps, run)
+        android::run(env, activity, shaders, timings::capabilities(caps), run)
     }) {
         Ok(Ok(())) => host::log(false, "Native closed"),
         Ok(Err(error)) => host::log(true, &format!("Native failed: {error}")),

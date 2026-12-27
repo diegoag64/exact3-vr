@@ -3,6 +3,7 @@
 use super::Projection;
 use exact_game_3d::{ModelAssets, ModelLook, Shadows};
 use exact_game_asset::{Model as AssetId, Shelf};
+use std::borrow::Cow;
 
 use exact_game_3d::{MaterialId, ShapeId, Solid, Solids, Sun};
 use exact_game_core::{
@@ -138,6 +139,7 @@ impl Game for Stage {
 pub struct Scene {
     sim: Sim,
     renderer: Renderer,
+    pass_names: Option<[Vec<Cow<'static, str>>; 2]>,
     samples: SampleCount,
     assets: Option<ModelAssets>,
     views: [View; 2],
@@ -231,6 +233,7 @@ impl Scene {
             sim: Sim::new::<Stage>(assets.is_some(), 1, Identity::default())
                 .map_err(|e| format!("{e:?}"))?,
             renderer,
+            pass_names: None,
             samples,
             assets,
             views: [
@@ -257,6 +260,18 @@ impl Scene {
             d.rigid.extend_from_slice(objects);
         });
         Ok(())
+    }
+
+    /// Enable diagnostic names for subsequent frames. The renderer only
+    /// builds the name lists when requested.
+    pub fn record_pass_names(&mut self) {
+        self.renderer.take_pass_names();
+        self.pass_names = Some(Default::default());
+    }
+
+    /// Names for the last stereo pair, indexed by eye and device pass id.
+    pub fn pass_names(&self) -> Option<&[Vec<Cow<'static, str>>; 2]> {
+        self.pass_names.as_ref()
     }
 
     /// Submit both frames in order on the same device. Each view owns its colour
@@ -330,25 +345,25 @@ impl Scene {
         let frames = std::array::from_fn(|i| {
             let target = Handle::new(base + i as u32, 1);
             let present = PresentTarget::SharedTexture(target);
-            let mut f = if self.assets.is_some() {
-                // Only linear producers draw here. The default encoded pass
-                // would load scene depth and force single sampling. Resolve
-                // the scene into the tone map and let Exact3 merge sun passes.
-                let passes = [
-                    ScheduledPass::color()
-                        .named("post.scene")
-                        .target(PassTarget::Linear("post.scene", sizes[i])),
-                    ScheduledPass::color()
-                        .named("post")
-                        .clear(None, true)
-                        .reads(&["post.scene"])
-                        .effect(0),
-                ];
+            // Both scene types only register linear solids and the lit post
+            // effect. Skip the empty encoded overlay and its scene depth load.
+            // Exact merges any sun passes before the linear scene.
+            let passes = [
+                ScheduledPass::color()
+                    .named("post.scene")
+                    .target(PassTarget::Linear("post.scene", sizes[i])),
+                ScheduledPass::color()
+                    .named("post")
+                    .clear(None, true)
+                    .reads(&["post.scene"])
+                    .effect(0),
+            ];
+            let mut f =
                 self.renderer
-                    .frame_lit_scheduled(&self.sim, &self.views[i], 1., present, &passes)
-            } else {
-                self.renderer.frame(&self.sim, &self.views[i], 1., present)
-            };
+                    .frame_lit_scheduled(&self.sim, &self.views[i], 1., present, &passes);
+            if let Some(names) = &mut self.pass_names {
+                names[i] = self.renderer.take_pass_names();
+            }
             // Render-core's encoded targets are UNORM. For the final XR
             // pass, hardware encodes on store and decodes on sampling. That
             // preserves dark tones without double encoding on presentation.

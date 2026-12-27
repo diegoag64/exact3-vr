@@ -45,3 +45,22 @@ test("soak needs ten steady minutes and continuous samples",()=>{
     expect(()=>report(bad,mode)).toThrow();
   expect(()=>report(long,{bench:true})).toThrow();
 });
+test("GPU reports require both eyes and account for every steady pair per pass",()=>{
+  function profile(names) {
+    return ["left","right"].flatMap(eye=>names.map((name,i)=>
+      `exact-xr: NATIVE_GPU eye=${eye} pass=${i} name=${name} samples=897 unavailable=2 missing=1 p50_ns=300 p95_ns=450\n`)).join("");
+  }
+  const room=profile(["post.scene","post_fragment_6"]);
+  const log=session.replace("NATIVE_OK",room+"NATIVE_OK");
+  const options={bench:true,gpuTimings:true};
+  expect(report(log,options).gpuPasses.right[1]).toEqual({
+    name:"post_fragment_6",samples:897,unavailable:2,missing:1,medianNs:300,p95Ns:450
+  });
+  const counter=log.replace(room,profile(["sun.0","post.scene","post_fragment_6"])+
+    "NATIVE_COUNTER verified_samples=2 ticket=done\n");
+  expect(report(counter,{...options,counter:true}).gpuPasses.left[0].name).toBe("sun.0");
+  expect(()=>report(log,{bench:true})).toThrow();
+  for (const bad of [session,log+room,log.replace("right","left"),log.replace("897","896"),
+    log.replace("450","200"),log.replace("post.scene","sun.0"),log.replace("897","0")])
+    expect(()=>report(bad,options)).toThrow();
+});
