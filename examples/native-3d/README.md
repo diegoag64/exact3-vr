@@ -72,6 +72,12 @@ try { bun tools/native.mjs offscreen }
 finally { Remove-Item Env:EXACT_NATIVE_GPU_TIMINGS }
 ```
 
+Run `bun tools/native.mjs offscreen-counter` with the same setting to time the
+DONE counter at 800 × 500 per eye and 4× MSAA. This separate Windows probe
+uses the capture cameras, checks the shadow, scene and tone-map passes in
+both eyes when profiling, and skips PNG readback. Both offscreen modes use
+five warmups and 60 measured stereo pairs with validation enabled.
+
 The same setting works with the scripted Quest and PC VR modes below,
 including `quest-counter-bench`. Follow the [hardware procedure](../../docs/qualification.md)
 before any live run. The Vulkan device must grant timestamp queries for

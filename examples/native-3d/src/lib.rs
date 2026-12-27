@@ -20,6 +20,7 @@ pub fn desktop() -> Result<()> {
     let bytes = std::fs::read(exe.with_file_name("native.vk"))?;
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
+        [mode] if mode == "--offscreen-counter" => probe::counter(&bytes),
         [mode, path] if mode == "--offscreen" => probe::run(&bytes, std::path::Path::new(path)),
         [tracking, unworn]
             if tracking == "--tracking"

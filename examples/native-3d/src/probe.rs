@@ -97,40 +97,14 @@ pub fn run(bytes: &[u8], out: &Path) -> Result<(), Box<dyn std::error::Error>> {
             assert!(got);
         }
         if label == "reference" {
-            // No PNG encoding, texture readbacks or pipeline creation in this loop.
-            let mut timings = Vec::new();
-            let mut profile = timings::enabled().then(|| {
-                scene.record_pass_names();
-                timings::Timings::new(gpu.generation())
-            });
-            for n in 0..65 {
-                let start = std::time::Instant::now();
-                let frames = scene.frames(eyes, &models, Output::Desktop)?;
-                let ids = [SubmissionId(serial + 1), SubmissionId(serial + 2)];
-                serial += 2;
-                if n >= 5 {
-                    if let Some(profile) = &mut profile {
-                        profile.track(ids, scene.pass_names().unwrap())?;
-                    }
-                }
-                for (id, f) in ids.into_iter().zip(&frames) {
-                    assert!(!f.commands.is_empty());
-                    gpu.submit(id, f);
-                }
-                gpu.drain_images()?;
-                crate::observe_replies(&gpu.poll(), &mut profile)?;
-                if n >= 5 {
-                    timings.push(start.elapsed());
-                }
-            }
-            if let Some(profile) = profile {
-                profile.report()?;
-            }
-            timings.sort_unstable();
-            println!(
-                "60 desktop pairs including drain, p50 {:?}, p95 {:?}",
-                timings[29], timings[56]
-            );
+            benchmark(
+                &mut gpu,
+                &mut serial,
+                &mut scene,
+                eyes,
+                &models,
+                &["post.scene", "post_fragment_6"],
+            )?;
         }
     }
     let messages = gpu.close_with_validation_messages()?;
@@ -139,6 +113,95 @@ pub fn run(bytes: &[u8], out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+fn material_eyes() -> [EyeCamera; 2] {
+    [-0.032, 0.032].map(|x| {
+        EyeCamera::frustum(
+            crate::fixture::at(x, 0., 0.),
+            [-0.68, 0.68, -0.425, 0.425],
+            0.04,
+            [800, 500],
+        )
+        .unwrap()
+    })
+}
+
+pub fn counter(bytes: &[u8]) -> crate::Result<()> {
+    let (mut scene, [_, done]) =
+        crate::counter::build(exact_game_quest_vulkan::gpu::SampleCount::Four)?;
+    let mut gpu =
+        VulkanDevice::with_validation(timings::capabilities(Capabilities::BASE_INSTANCE))?;
+    gpu.register_manifest(bytes)?;
+    let mut serial = 0;
+    benchmark(
+        &mut gpu,
+        &mut serial,
+        &mut scene,
+        material_eyes(),
+        &done,
+        &["sun.0", "post.scene", "post_fragment_6"],
+    )?;
+    let messages = gpu.close_with_validation_messages()?;
+    if !messages.is_empty() {
+        return Err(format!("counter validation {messages:?}").into());
+    }
+    Ok(())
+}
+
+fn benchmark(
+    gpu: &mut VulkanDevice,
+    serial: &mut u64,
+    scene: &mut exact_vr_native::Scene,
+    eyes: [EyeCamera; 2],
+    models: &[exact_vr_native::Model],
+    expected: &[&str],
+) -> crate::Result<()> {
+    println!(
+        "{} stereo benchmark, {:?} per eye",
+        gpu.name(),
+        eyes[0].size()
+    );
+    // The five warmups cover pipeline creation. No readbacks or PNG encoding.
+    let mut timings = Vec::new();
+    let mut profile = timings::enabled().then(|| {
+        scene.record_pass_names();
+        timings::Timings::new(gpu.generation())
+    });
+    for n in 0..65 {
+        let start = std::time::Instant::now();
+        let frames = scene.frames(eyes, models, Output::Desktop)?;
+        let ids = [SubmissionId(*serial + 1), SubmissionId(*serial + 2)];
+        *serial += 2;
+        if n >= 5 {
+            if let Some(profile) = &mut profile {
+                let names = scene.pass_names().unwrap();
+                if n == 5 && names.iter().any(|eye| eye != expected) {
+                    return Err(format!("unexpected GPU passes: {names:?}").into());
+                }
+                profile.track(ids, names)?;
+            }
+        }
+        for (id, f) in ids.into_iter().zip(&frames) {
+            assert!(!f.commands.is_empty());
+            gpu.submit(id, f);
+        }
+        gpu.drain_images()?;
+        crate::observe_replies(&gpu.poll(), &mut profile)?;
+        if n >= 5 {
+            timings.push(start.elapsed());
+        }
+    }
+    if let Some(profile) = profile {
+        profile.report()?;
+    }
+    timings.sort_unstable();
+    println!(
+        "60 desktop pairs including drain, p50 {:?}, p95 {:?}",
+        timings[29], timings[56]
+    );
+    Ok(())
+}
+
 fn centroid(bytes: &[u8], width: u32) -> [f32; 2] {
     let width = width as usize;
     let mut sum = [0_f64; 2];
@@ -239,15 +302,7 @@ fn capture(
     mut scene: exact_vr_native::Scene,
     stages: &[(&str, &[exact_vr_native::Model])],
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let eyes = [-0.032, 0.032].map(|x| {
-        EyeCamera::frustum(
-            crate::fixture::at(x, 0., 0.),
-            [-0.68, 0.68, -0.425, 0.425],
-            0.04,
-            [800, 500],
-        )
-        .unwrap()
-    });
+    let eyes = material_eyes();
     let mut gpu = VulkanDevice::with_validation(Capabilities::BASE_INSTANCE)?;
     gpu.register_manifest(bytes)?;
     for (stage, &(tag, models)) in stages.iter().enumerate() {
