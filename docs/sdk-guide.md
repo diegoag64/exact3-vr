@@ -2,7 +2,7 @@
 
 [Headset support and quick start](../README.md) · [Commands](#local-commands) · [Integration](#start-a-game) · [Simulator](#windows-desktop-simulator) · [Panels](#optional-compositor-panels)
 
-An experimental OpenXR host for Exact3 games on standalone Quest 3 and Windows x64. Cargo fetches [unmodified Exact3](https://github.com/expo/exact/commit/57be57dc457e86e8377b54c0c91fc05c7f6401c1) directly. You can build this workspace without a sibling engine checkout or a game repository.
+An experimental OpenXR host for Exact3 games on Android and Windows x64. Cargo fetches [unmodified Exact3](https://github.com/expo/exact/commit/57be57dc457e86e8377b54c0c91fc05c7f6401c1) directly. You can build this workspace without a sibling engine checkout or a game repository.
 
 The [tracking room](../crates/host/examples/tracking) feeds head and controller samples through an Exact3 simulation and renders two views of the same tick. The pictures below are Windows Vulkan readbacks with synthetic poses.
 
@@ -22,6 +22,17 @@ Workshop remains the default.
 The [compatibility matrix and migration guide](./versions.md) describe the [experimental release](../CHANGELOG.md).
 
 The [native 3D example](../examples/native-3d) checks lit stereo views offscreen and on Quest and Windows OpenXR. Its prep counter demonstrates baked models, shadows, 2× MSAA on Quest and an interactive sign.
+
+## Steam Frame standalone
+
+Steam Frame can run an Android APK locally through Lepton Development.
+Kitchen Rush used the same tracked ARM64 APK as Quest 3. Its playtest
+confirmed stereo rendering, both runtime controller models and audio.
+This evidence covers Kitchen Rush. Test other apps separately on Lepton.
+
+Run `bun tools/vr.mjs quest` in the intended project to build its APK.
+For wireless installation, follow [Valve's Lepton ADB guide](https://partner.steamgames.com/doc/steamhardware/steamframe/adb_lepton).
+The separate `pcvr` command runs the game on Windows through OpenXR.
 
 ## Local commands
 

@@ -8,7 +8,7 @@ An experimental [OpenXR host](crates/host) and [input library](crates/xr) for [E
 | --- | --- | --- |
 | Quest 3 · standalone | Supported | The Android host runs Vulkan apps directly on the headset. [On-device checks](https://github.com/diegoag64/exact3-vr/pull/18) verified stereo rendering and frame submission in the native 3D example. |
 | Steam Frame · Windows PC VR | Supported via SteamVR | [Workshop playtests](https://github.com/diegoag64/exact3-vr/pull/27) confirmed native controller bindings, grabbing, release, reset, audio and haptics. The latest light-press thresholds have automated coverage only. |
-| Steam Frame · standalone | Unsupported | Frame currently requires a Windows PC running SteamVR. |
+| Steam Frame · standalone | [Android APK via Lepton Development](docs/sdk-guide.md#steam-frame-standalone) | Kitchen Rush verified wireless installation, stereo rendering, runtime controller models and audio. Workshop and Studio remain unverified on Lepton. |
 
 ## Try Workshop
 
@@ -20,7 +20,7 @@ Install Rust via rustup, platform C++ build tools, Bun and SPIRV-Tools v2025.1. 
 | Quest 3 with the [Android toolchain](docs/sdk-guide.md#local-commands) | `bun tools/vr.mjs doctor quest` | `bun tools/vr.mjs quest` builds `target/quest-vulkan/game.apk` without installing it |
 | [Steam Frame](examples/workshop/README.md#steam-frame-on-windows) connected to SteamVR | `bun tools/vr.mjs doctor pcvr` | `bun tools/vr.mjs pcvr` launches Workshop through the active OpenXR runtime |
 
-In [Workshop](examples/workshop), grab the striped cube, release it over a pad and aim at **RESET**. For Steam Frame, make SteamVR the active OpenXR runtime. The scripted `pcvr-check` targets Quest with Virtual Desktop.
+In [Workshop](examples/workshop), grab the striped cube, release it over a pad and aim at **RESET**. For Windows PC VR with Steam Frame, make SteamVR the active OpenXR runtime. The scripted `pcvr-check` targets Quest with Virtual Desktop.
 
 Run `bun tools/vr.mjs check` for local tests and Windows replay. Read the [hardware testing guide](docs/qualification.md) before scripted runs. Keep the headset off throughout scripted motion.
 
