@@ -40,3 +40,41 @@ pub fn room() -> Result<(Scene, Vec<Model>), String> {
 pub fn motion(n: u32) -> f32 {
     (n as f32 * std::f32::consts::TAU / 180.).sin() * 0.14
 }
+
+#[test]
+fn both_eyes_only_draw_the_linear_scene_and_tone_map() {
+    use exact_game_quest_vulkan::{gpu::Command, EyeCamera};
+    use exact_vr_native::Output;
+    let eyes = [-0.032, 0.032].map(|x| {
+        EyeCamera::frustum(
+            crate::fixture::at(x, 0., 0.),
+            [-1., 1., -1., 1.],
+            0.04,
+            [640, 480],
+        )
+        .unwrap()
+    });
+    for output in [Output::Shared, Output::Readback, Output::Desktop] {
+        let (mut scene, models) = room().unwrap();
+        assert!(scene.pass_names().is_none());
+        scene.record_pass_names();
+        for (eye, frame) in scene
+            .frames(eyes, &models, output)
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            let names = &scene.pass_names().unwrap()[eye];
+            assert_eq!(names, &["post.scene", "post_fragment_6"]);
+            let passes: Vec<_> = frame
+                .commands
+                .iter()
+                .filter_map(|cmd| match cmd {
+                    Command::BeginRenderPass(p) => Some(p.pass),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(passes, [0, 1]);
+        }
+    }
+}

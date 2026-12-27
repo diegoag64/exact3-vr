@@ -221,11 +221,14 @@ impl Lifecycle {
 // unknowable, quarantine the entire generation rather than freeing live images.
 struct Guard(Option<Active>);
 impl Guard {
-    fn finish(&mut self) -> Result<()> {
+    fn finish(&mut self, final_replies: Option<&mut Vec<Reply>>) -> Result<()> {
         if let Some(mut active) = self.0.take() {
             if let Err(e) = active.host.gpu.drain() {
                 std::mem::forget(active);
                 return Err(format!("Vulkan teardown failed ({e}). The session remains allocated until process exit.").into());
+            }
+            if let Some(replies) = final_replies {
+                *replies = active.host.gpu.device().poll();
             }
             // A generation can be abandoned at close even after a clean
             // drain, e.g. if a pipeline compiler is still inside the driver.
@@ -277,7 +280,7 @@ fn seeded_validation_error_is_fatal() {
 
 impl Drop for Guard {
     fn drop(&mut self) {
-        let _ = self.finish();
+        let _ = self.finish(None);
     }
 }
 
@@ -290,6 +293,22 @@ impl Headset {
         mut render: impl FnMut(StereoFrame) -> Result<Option<[Frame; 2]>>,
     ) -> Result<()> {
         self.run_with_focus(|_| {}, |pair, _| render(pair))
+    }
+
+    /// The device generation used to match submissions with delayed replies.
+    pub fn gpu_generation(&self) -> u32 {
+        self.gpu.device.as_ref().expect("open headset").generation()
+    }
+
+    /// Like run_stereo, returning replies completed after the last callback.
+    /// Poll once after the ordinary teardown drain, without waiting per frame.
+    pub fn run_stereo_with_replies(
+        self,
+        mut render: impl FnMut(StereoFrame) -> Result<Option<[Frame; 2]>>,
+    ) -> Result<Vec<Reply>> {
+        let mut replies = Vec::new();
+        self.run_layers(|_| {}, |pair, _, _| render(pair), Some(&mut replies))?;
+        Ok(replies)
     }
 
     /// Upload persistent assets and build pipelines before the first frame.
@@ -316,11 +335,24 @@ impl Headset {
     pub fn run_with_layers(
         self,
         focus: impl FnMut(bool),
+        render: impl FnMut(
+            StereoFrame,
+            &mut dyn FnMut(&str),
+            &mut Layers<'_>,
+        ) -> Result<Option<[Frame; 2]>>,
+    ) -> Result<()> {
+        self.run_layers(focus, render, None)
+    }
+
+    fn run_layers(
+        self,
+        focus: impl FnMut(bool),
         mut render: impl FnMut(
             StereoFrame,
             &mut dyn FnMut(&str),
             &mut Layers<'_>,
         ) -> Result<Option<[Frame; 2]>>,
+        final_replies: Option<&mut Vec<Reply>>,
     ) -> Result<()> {
         self.gpu.lifecycle.ensure_live()?;
         let instance = self.session.instance();
@@ -362,7 +394,7 @@ impl Headset {
             host: self,
         }));
         let result = guard.0.as_mut().unwrap().run(reference, focus, &mut render);
-        if let Err(close) = guard.finish() {
+        if let Err(close) = guard.finish(final_replies) {
             return match result {
                 Err(run) => Err(format!("{run}. Teardown failed: {close}").into()),
                 Ok(()) => Err(close),

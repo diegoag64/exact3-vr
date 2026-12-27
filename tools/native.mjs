@@ -10,6 +10,13 @@ import native from "../examples/native-3d/vr.config.mjs";
 process.chdir(resolve(import.meta.dir,".."));
 const [mode="offscreen", flag, ...extra]=process.argv.slice(2);
 const live=flag==="--unworn";
+const gpuTimings=process.env.EXACT_NATIVE_GPU_TIMINGS==="1";
+if (!["0","1"].includes(process.env.EXACT_NATIVE_GPU_TIMINGS??"0"))
+  throw Error("EXACT_NATIVE_GPU_TIMINGS must be 0 or 1");
+function printReport(summary) {
+  // Bun's default object depth hides the individual GPU pass summaries.
+  console.log(gpuTimings ? JSON.stringify(summary,null,2) : summary);
+}
 const soak=mode==="quest-soak";
 const counter=mode==="quest-counter" || mode==="quest-counter-bench";
 const samples=counter?(process.env.EXACT_COUNTER_MSAA??"2"):"1";
@@ -33,13 +40,13 @@ const target=resolve("target");
 const bundle=bakeBundle(native,target);
 if (mode.startsWith("quest-")) {
   const probe=await packageQuest(native,bundle,true,bench);
-  if (live) console.log(qualifyProject(native,target,probe,{bench,expectedHz,soak,counter,samples,timeoutMs:soak?720000:70000}));
+  if (live) printReport(qualifyProject(native,target,probe,{bench,expectedHz,soak,counter,samples,gpuTimings,timeoutMs:soak?720000:70000}));
 } else {
   const executable=buildDesktop(native,target);
   if (mode==="offscreen")
     execFileSync(executable,["--offscreen",resolve(target,"native")],{stdio:"inherit",windowsHide:true});
   else {
     await stagePcVr(executable);
-    if (live) console.log(qualifyDesktop({target,executable,...native.qualification,report:log=>native.qualification.report(log,{expectedHz})}));
+    if (live) printReport(qualifyDesktop({target,executable,...native.qualification,report:log=>native.qualification.report(log,{expectedHz,gpuTimings})}));
   }
 }

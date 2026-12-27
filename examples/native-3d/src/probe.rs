@@ -1,4 +1,5 @@
 use crate::room::{room, CENTRE};
+use crate::timings;
 use exact_game_core::math::{tan, Pose, Vec3};
 use exact_game_quest_vulkan::{
     gpu::{Capabilities, Device, ReplyBody, SubmissionId},
@@ -20,7 +21,8 @@ pub fn run(bytes: &[u8], out: &Path) -> Result<(), Box<dyn std::error::Error>> {
         "shared and desktop dark ramps differ"
     );
     let (mut scene, models) = room()?;
-    let mut gpu = VulkanDevice::with_validation(Capabilities::BASE_INSTANCE)?;
+    let mut gpu =
+        VulkanDevice::with_validation(timings::capabilities(Capabilities::BASE_INSTANCE))?;
     gpu.register_manifest(bytes)?;
     let mut serial = 0;
     for (label, size, n) in [
@@ -97,29 +99,32 @@ pub fn run(bytes: &[u8], out: &Path) -> Result<(), Box<dyn std::error::Error>> {
         if label == "reference" {
             // No PNG encoding, texture readbacks or pipeline creation in this loop.
             let mut timings = Vec::new();
+            let mut profile = timings::enabled().then(|| {
+                scene.record_pass_names();
+                timings::Timings::new(gpu.generation())
+            });
             for n in 0..65 {
                 let start = std::time::Instant::now();
-                for f in scene.frames(eyes, &models, Output::Desktop)?.into_iter() {
-                    assert!(!f.commands.is_empty());
-                    gpu.submit(
-                        SubmissionId({
-                            serial += 1;
-                            serial
-                        }),
-                        &f,
-                    );
-                }
-                gpu.drain_images()?;
-                for msg in gpu.poll() {
-                    match msg.body {
-                        ReplyBody::Fault { reason, .. } => return Err(reason.into()),
-                        ReplyBody::Refused(r) => return Err(format!("refused {r:?}").into()),
-                        _ => {}
+                let frames = scene.frames(eyes, &models, Output::Desktop)?;
+                let ids = [SubmissionId(serial + 1), SubmissionId(serial + 2)];
+                serial += 2;
+                if n >= 5 {
+                    if let Some(profile) = &mut profile {
+                        profile.track(ids, scene.pass_names().unwrap())?;
                     }
                 }
+                for (id, f) in ids.into_iter().zip(&frames) {
+                    assert!(!f.commands.is_empty());
+                    gpu.submit(id, f);
+                }
+                gpu.drain_images()?;
+                crate::observe_replies(&gpu.poll(), &mut profile)?;
                 if n >= 5 {
                     timings.push(start.elapsed());
                 }
+            }
+            if let Some(profile) = profile {
+                profile.report()?;
             }
             timings.sort_unstable();
             println!(

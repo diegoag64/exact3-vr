@@ -1,6 +1,6 @@
 //! A small prep counter for stressing the native renderer without a game dependency.
 use crate::fixture::{assets, at};
-use exact_game_3d::{Material, Shape, Solids};
+use exact_game_3d::{Material, Shape, ShapeId, Solids};
 use exact_game_core::math::{Vec2, Vec3};
 use exact_game_quest_vulkan::{
     gpu::SampleCount,
@@ -46,6 +46,7 @@ impl Ticket {
 
 struct Set {
     solids: Solids,
+    cube: ShapeId,
     models: Vec<Model>,
 }
 type V = [f32; 3];
@@ -63,7 +64,13 @@ impl Set {
         ));
     }
     fn block(&mut self, p: V, h: V, rgb: V) {
-        self.item(p, Shape::cuboid(Vec3::new(h[0], h[1], h[2])), rgb);
+        let mut pose = at(p[0], p[1], p[2]);
+        pose.scale = Vec3::new(h[0], h[1], h[2]);
+        self.models.push(Model::new(
+            pose,
+            self.cube,
+            self.solids.material(Material::new(rgb).roughness(0.72)),
+        ));
     }
     fn disk(&mut self, p: V, r: f32, h: f32, rgb: V) {
         self.item(p, Shape::cylinder(r, h, 32), rgb);
@@ -104,8 +111,10 @@ impl Set {
     }
 }
 pub fn build(samples: SampleCount) -> Result<(Scene, [Vec<Model>; 2]), String> {
+    let mut solids = Solids::new();
     let mut s = Set {
-        solids: Solids::new(),
+        cube: solids.shape(Shape::cuboid(Vec3::ONE)),
+        solids,
         models: Vec::new(),
     };
     s.block([0., 0., -1.53], [2.8, 1.5, 0.02], [0.39, 0.64, 0.65]);
@@ -186,5 +195,42 @@ mod tests {
         }
         ticket.script(90);
         assert!(ticket.ready);
+    }
+
+    #[test]
+    fn boxes_batch_in_both_eyes_without_losing_ticket_or_shadow_instances() {
+        use exact_game_quest_vulkan::{gpu::Command, EyeCamera};
+        use exact_vr_native::Output;
+        let eyes = [-0.032, 0.032].map(|x| {
+            EyeCamera::frustum(at(x, 0., 0.), [-1., 1., -1., 1.], 0.04, [640, 480]).unwrap()
+        });
+        for samples in [SampleCount::One, SampleCount::Two] {
+            let (mut scene, models) = build(samples).unwrap();
+            scene.record_pass_names();
+            for (state, expected) in models.iter().zip([177, 182]) {
+                let frames = scene.frames(eyes, state, Output::Shared).unwrap();
+                assert_eq!(scene.verified_samples(), Some(samples));
+                for (eye, frame) in frames.iter().enumerate() {
+                    assert_eq!(
+                        scene.pass_names().unwrap()[eye],
+                        ["sun.0", "post.scene", "post_fragment_6"]
+                    );
+                    let mut passes = Vec::new();
+                    for cmd in &frame.commands {
+                        match cmd {
+                            Command::BeginRenderPass(p) => passes.push((p.pass, 0, 0)),
+                            Command::Draw(_, instances) | Command::DrawIndexed(_, _, instances) => {
+                                let (_, draws, count) = passes.last_mut().unwrap();
+                                *draws += 1;
+                                *count += instances.end - instances.start;
+                            }
+                            _ => {}
+                        }
+                    }
+                    // Each tin contributes three mesh parts. Boxes share one draw per pass.
+                    assert_eq!(passes, [(0, 15, expected), (1, 15, expected), (2, 1, 1)]);
+                }
+            }
+        }
     }
 }

@@ -6,7 +6,7 @@ export default {
   qualification:{complete:"Native closed",report},
 };
 
-export function report(log,{bench=false,soak=false,counter=false,samples="2",expectedHz=bench?90:null}={}) {
+export function report(log,{bench=false,soak=false,counter=false,gpuTimings=false,samples="2",expectedHz=bench?90:null}={}) {
   const result=log.match(/NATIVE_OK focused=(\d+) build_p50_us=(\d+) build_p95_us=(\d+)/);
   const steady=log.match(/NATIVE_STEADY .*/);
   if (!result || !steady || !log.includes("Native closed") ||
@@ -22,6 +22,8 @@ export function report(log,{bench=false,soak=false,counter=false,samples="2",exp
   if (soak ? !bench || steadyMs<600000 || focused<=180 : focused!==1080 || steadyMs)
     throw Error("Unexpected native workload length");
   const summary={workload:counter?`counter-${samples}x`:'room-1x',...rates(log,focused,expectedHz),geometry:steady[0],focused,steadyMs,buildMedianUs:+result[2],buildP95Us:+result[3]};
+  if (gpuTimings) summary.gpuPasses=gpuPasses(log,counter,focused-180);
+  else if (log.includes("NATIVE_GPU ")) throw Error("Unexpected GPU timing mode");
   // The runtime also records transitions that happen between submissions.
   // Ignore startup and the normal exit after the final timed frame.
   if (soak && /\bsession (?:VISIBLE|SYNCHRONIZED|STOPPING|IDLE)\b/.test(log.slice(steady.index,log.indexOf("NATIVE_SOAK"))))
@@ -44,4 +46,23 @@ export function report(log,{bench=false,soak=false,counter=false,samples="2",exp
   return {...summary,samples:app.length,appMedianMs:app[Math.floor((app.length-1)/2)],
     appP95Ms:app[Math.ceil(.95*app.length)-1],minimumFps,meetsFpsTarget:minimumFps>=expectedHz,
     stale:metric(/Stale=(\d+)/).reduce(sum),tears:metric(/Tear=(\d+)/).reduce(sum)};
+}
+
+// The native schedule is fixed throughout a run. Only the counter casts shadows.
+function gpuPasses(log,counter,pairs) {
+  const names=counter?["sun.0","post.scene","post_fragment_6"]:["post.scene","post_fragment_6"];
+  const passes={left:[],right:[]};
+  for (const line of log.split(/\r?\n/).filter(line=>line.includes("NATIVE_GPU "))) {
+    const match=line.match(/NATIVE_GPU eye=(left|right) pass=(\d+) name=(\S+) samples=(\d+) unavailable=(\d+) missing=(\d+) p50_ns=(\d+) p95_ns=(\d+)$/);
+    if (!match) throw Error("Malformed GPU pass timing");
+    const [,eye,id,name]=match;
+    const [samples,unavailable,missing,medianNs,p95Ns]=match.slice(4).map(Number);
+    if (names[+id]!==name || passes[eye][+id] || !samples || samples+unavailable+missing!==pairs ||
+        !Number.isSafeInteger(p95Ns) || p95Ns<medianNs)
+      throw Error("Unexpected GPU pass or sample count");
+    passes[eye][+id]={name,samples,unavailable,missing,medianNs,p95Ns};
+  }
+  for (const eye of Object.values(passes))
+    if (names.some((_,i)=>!eye[i])) throw Error("Incomplete stereo GPU timings");
+  return passes;
 }

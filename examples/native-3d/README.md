@@ -60,6 +60,37 @@ renderer path. Use representative content before drawing conclusions about
 a game's budget. The check verifies submission and validation. The separate
 Windows readbacks above verify the marker position.
 
+## Optional GPU timings
+
+Set `EXACT_NATIVE_GPU_TIMINGS=1` for one invocation of the native launcher.
+The setting travels with the build. Leave it unset or use `0` for ordinary
+runs. On Windows, try the offscreen room without a headset.
+
+```powershell
+$env:EXACT_NATIVE_GPU_TIMINGS = "1"
+try { bun tools/native.mjs offscreen }
+finally { Remove-Item Env:EXACT_NATIVE_GPU_TIMINGS }
+```
+
+The same setting works with the scripted Quest and PC VR modes below,
+including `quest-counter-bench`. Follow the [hardware procedure](../../docs/qualification.md)
+before any live run. The Vulkan device must grant timestamp queries for
+an instrumented build. An unsupported device can still run the ordinary build.
+
+Each `NATIVE_GPU` line reports one eye and pass. The headset report groups
+them under `gpuPasses.left` and `gpuPasses.right`. Compare the median and
+p95 in nanoseconds for the same pass at matched settings. The counter adds
+`sun.0` before `post.scene` and the tone map (`post_fragment_6`). Both scenes
+skip the empty encoded overlay. The counter now instances a common box mesh
+for its tiles, sign and other blocks. Refresh baselines for both workloads.
+
+The same warmup and measured pairs as the CPU benchmark apply. Only usable
+timestamps enter percentiles. A reply without a duration counts as unavailable.
+An outstanding sample after the final drain counts as missing. A pass with
+no usable samples fails the probe. Intervals can overlap and exclude the
+final draw to the borrowed image and compositor time. Use uninstrumented
+runs for display cadence and end-to-end comparisons.
+
 ## Rate policy
 
 The native and Studio compatibility checks follow the active runtime by
