@@ -2,8 +2,10 @@
 
 Install Vulkan validation layers and put SPIRV-Tools v2025.1 on PATH (or set
 `SPIRV_VAL`). On Windows, run `bun tools/native.mjs` from the SDK root.
-The launcher bakes the stock Solids shader and two post variants offline,
-checks the SPIR-V and pins the manifest digest before building the example.
+The launcher specializes the Solids shader for the native stage’s single sun,
+omitting the unused fill light, ambient light and fog. It bakes that shader
+and two post variants offline, checks the SPIR-V and pins the manifest digest
+before building the example.
 The app registers that bundle. It never compiles shaders.
 
 The probe renders the same marker from two eyes at three sizes and both
