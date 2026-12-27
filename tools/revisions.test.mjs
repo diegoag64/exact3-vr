@@ -26,4 +26,4 @@ test("tag-only clones resolve published commits, including annotated tags",()=>{
     git("-C",source,"tag","-f","v0.1.0");
     expect(()=>publishedRevision(clone,source)).toThrow("published revision");
   } finally { rmSync(dir,{recursive:true,force:true}); }
-});
+}, 30_000); // Launching the Git processes can take over five seconds on Windows.
