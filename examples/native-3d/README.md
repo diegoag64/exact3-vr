@@ -2,7 +2,7 @@
 
 Install Vulkan validation layers and put SPIRV-Tools v2025.1 on PATH (or set
 `SPIRV_VAL`). On Windows, run `bun tools/native.mjs` from the SDK root.
-The launcher specializes the Solids shader for the native stage’s single sun,
+The launcher specializes the stock Solids shader for the native stage’s single sun,
 omitting the unused fill light, ambient light and fog. It bakes that shader
 and two post variants offline, checks the SPIR-V and pins the manifest digest
 before building the example.
@@ -161,4 +161,6 @@ cascade out to six metres. Use `Scene::place` to replace the rigid snapshot
 for both eyes. Missing records fail setup and an unknown model leaves the
 last placement intact. The bundled manifest covers the example's rigid
 materials. Bake representative inputs when introducing new shader variants.
+For Solids with effects or diffuse bounce, `shader_source` preserves the full
+lighting shader. Include that variant in your custom bundle.
 Request the device's two-sample capability before using 2×.

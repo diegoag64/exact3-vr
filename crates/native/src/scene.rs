@@ -535,12 +535,57 @@ fn native_lighting_keeps_emission_and_shadowed_sun() {
     assert!(shader_source(&src.replace("ambient *", "ambient +"), Output::Shared).is_err());
 }
 
+#[test]
+fn optional_lighting_preserves_the_custom_baker_key() {
+    use exact_game_3d::{Material, Shape, SurfacePattern};
+
+    let eye = EyeCamera::frustum(Pose::IDENTITY, [-1., 1., -1., 1.], 0.04, [256, 256]).unwrap();
+    let check = |configure: fn(&mut Solids), material| {
+        let mut solids = Solids::new();
+        configure(&mut solids);
+        let model = Model::new(
+            Pose {
+                translation: Vec3::new(0., 0., -3.),
+                ..Pose::IDENTITY
+            },
+            solids.shape(Shape::cuboid(Vec3::ONE)),
+            solids.material(material),
+        );
+        let mut scene = Scene::new(solids).unwrap();
+        let src = scene
+            .renderer
+            .shaders()
+            .into_iter()
+            .find(|shader| shader.text.contains("fn lit_shade("))
+            .unwrap()
+            .text;
+        let expected = exact_gpu_manifest::shader_text_key(&src);
+        assert_eq!(shader_source(&src, Output::Shared).unwrap(), src);
+        let frames = scene.frames([eye; 2], &[model], Output::Shared).unwrap();
+        assert!(frames.iter().flat_map(|f| &f.commands).any(|cmd| {
+            matches!(cmd, Command::CreateBakedShaderModule(_, key, _) if *key == expected)
+        }));
+    };
+    let plain = Material::new([1.; 3]);
+    check(
+        Solids::<()>::effects,
+        plain.pattern(SurfacePattern::Stone, 1., 0.),
+    );
+    check(Solids::<()>::effects_without_patterns, plain);
+    check(Solids::<()>::diffuse_bounce, plain);
+}
+
 // Exact3 normally encodes sRGB into its UNORM target. The final OpenXR
 // presentation draw already encodes on write to the borrowed sRGB image.
 // Output linear values to the sRGB attachment. Refuse unexpected shader changes.
 pub fn shader_source(src: &str, output: Output) -> Result<std::borrow::Cow<'_, str>, String> {
     const ENCODE:&str="return select(effected, vec4f(post_linear_to_srgb(effected.rgb), effected.a), stepped.z != 0u);";
     if src.contains("fn lit_shade(") {
+        // Exact's effects and diffuse bounce replace the stock fog or ambient
+        // expression. Keep their full shader and custom manifest key intact.
+        if src.contains("fx_fog_factor(optical, far)") || src.contains("lit_bounce(in.world, n,") {
+            return Ok(Cow::Borrowed(src));
+        }
         return sun_only(src).map(Cow::Owned);
     }
     if output == Output::Shared && src.contains("fn post_vertex") {
