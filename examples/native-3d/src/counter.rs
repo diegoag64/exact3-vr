@@ -117,21 +117,6 @@ pub fn build(samples: SampleCount) -> Result<(Scene, [Vec<Model>; 2]), String> {
         solids,
         models: Vec::new(),
     };
-    s.block([0., 0., -1.53], [2.8, 1.5, 0.02], [0.39, 0.64, 0.65]);
-    for i in -7..=7 {
-        for j in -2..=3 {
-            let tile = if (i + 2 * j) % 3 == 0 {
-                [0.035, 0.31, 0.31]
-            } else {
-                [0.029, 0.26, 0.28]
-            };
-            s.block(
-                [i as f32 * 0.178, j as f32 * 0.16, -1.5],
-                [0.087, 0.078, 0.008],
-                tile,
-            );
-        }
-    }
     s.block([0., -0.335, -0.88], [1.7, 0.06, 0.65], WOOD);
     s.block([0., -0.53, -0.9], [1.68, 0.14, 0.64], INK);
     s.block([0., 0.335, -1.35], [1.2, 0.022, 0.15], WOOD);
@@ -164,6 +149,23 @@ pub fn build(samples: SampleCount) -> Result<(Scene, [Vec<Model>; 2]), String> {
         s.item([x, r - 0.247, z], Shape::sphere(r, 24), RED);
         s.disk([x, 2. * r - 0.249, z], r * 0.39, 0.005, MINT);
     }
+    // Keep the shared cube batch front to back where it matters most.
+    // Depth can reject covered tiles and wall fragments before shading.
+    for i in -7..=7 {
+        for j in -2..=3 {
+            let tile = if (i + 2 * j) % 3 == 0 {
+                [0.035, 0.31, 0.31]
+            } else {
+                [0.029, 0.26, 0.28]
+            };
+            s.block(
+                [i as f32 * 0.178, j as f32 * 0.16, -1.5],
+                [0.087, 0.078, 0.008],
+                tile,
+            );
+        }
+    }
+    s.block([0., 0., -1.53], [2.8, 1.5, 0.02], [0.39, 0.64, 0.65]);
     let base = s.models.len();
     s.sign(false);
     let prep = s.models.clone();
