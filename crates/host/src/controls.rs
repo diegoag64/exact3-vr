@@ -84,7 +84,17 @@ impl FramePress {
     }
 }
 
+// Frame has one click path per direction. Keep them separate on PC VR
+// and Lepton, including when two directions are held together.
+pub(crate) const FRAME_DPAD: [(&str, &str, XrButton); 4] = [
+    ("dpad_up", "D-pad up", XrButton::DpadUp),
+    ("dpad_down", "D-pad down", XrButton::DpadDown),
+    ("dpad_left", "D-pad left", XrButton::DpadLeft),
+    ("dpad_right", "D-pad right", XrButton::DpadRight),
+];
+
 pub(crate) struct Controls {
+    dpad: Vec<(xr::Action<bool>, XrButton)>,
     frame_controllers: Option<super::frame::FrameControllers>,
     frame_presses: [[FramePress; 2]; 2],
     buttons: Buttons,
@@ -187,6 +197,7 @@ impl Controls {
 
         // Each profile's bindings; a runtime that refuses one keeps the other.
         let mut suggested = Vec::new();
+        let mut dpad = Vec::new();
         {
             let both = |suffix: &str| -> Result<[xr::Path; 2], String> {
                 Ok([
@@ -248,17 +259,19 @@ impl Controls {
                         frame.push(xr::Binding::new(action, p));
                     }
                 }
-                frame.push(xr::Binding::new(
-                    &primary,
-                    path("/user/hand/left/input/dpad_down/click")?,
-                ));
+                for (key, label, button) in FRAME_DPAD {
+                    let action = set
+                        .create_action::<bool>(key, label, &hands[..1])
+                        .map_err(|e| format!("action {key}: {e}"))?;
+                    dpad.push((action, button));
+                }
                 frame.push(xr::Binding::new(
                     &primary,
                     path("/user/hand/right/input/a/click")?,
                 ));
-                for key in ["dpad_left", "dpad_up", "dpad_right"] {
+                for ((action, _), (key, _, _)) in dpad.iter().zip(FRAME_DPAD) {
                     frame.push(xr::Binding::new(
-                        &secondary,
+                        action,
                         path(&format!("/user/hand/left/input/{key}/click"))?,
                     ));
                 }
@@ -423,6 +436,7 @@ impl Controls {
                 primary,
                 secondary,
                 menu,
+                dpad,
                 frame_controllers,
                 frame_presses: Default::default(),
                 buttons: Buttons::default(),
@@ -539,7 +553,14 @@ impl Controls {
                 (&self.secondary, XrButton::Secondary.bit()),
                 (&self.menu, XrButton::Menu.bit()),
                 (&self.stick_down, XrButton::Stick.bit()),
-            ] {
+            ]
+            .into_iter()
+            .chain(
+                self.dpad
+                    .iter()
+                    .filter(|_| i == 0)
+                    .map(|(action, button)| (action, button.bit())),
+            ) {
                 if let Ok(state) = action.state(session, *hand) {
                     if state.is_active {
                         observed |= bit;

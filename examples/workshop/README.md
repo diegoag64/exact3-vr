@@ -46,7 +46,7 @@ SteamVR dashboard while holding the cube and check that you can grab it
 again after returning.
 
 The [Frame bindings](https://partner.steamgames.com/doc/steamhardware/steamframe/input)
-use left D-pad down and right A for Primary. The other three directions
+give each left D-pad direction its own action. Right A provides Primary
 and X, Y and B provide Secondary. Left View opens the game menu in apps
 that use Menu. Workshop only needs grip and trigger.
 

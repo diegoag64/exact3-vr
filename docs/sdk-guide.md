@@ -34,6 +34,19 @@ Run `bun tools/vr.mjs quest` in the intended project to build its APK.
 For wireless installation, follow [Valve's Lepton ADB guide](https://partner.steamgames.com/doc/steamhardware/steamframe/adb_lepton).
 The separate `pcvr` command runs the game on Windows through OpenXR.
 
+## Steam Frame directional buttons
+
+On the Frame controller profile the left D-pad reports four independent
+buttons by default on Windows and Android. Read `XrButton::DpadUp`,
+`DpadDown`, `DpadLeft` and `DpadRight` on the left hand. Each has its own
+press, hold and release state. The desktop simulator accepts commands such
+as `left dpad_up on` and `left dpad_up off` for all four directions.
+
+When upgrading, move left-hand shortcuts that used Primary for Down or
+Secondary for the other directions to the corresponding D-pad buttons.
+Remove any call to `use_frame_dpad()` from the earlier experimental branch.
+Right A, right secondary actions, left View and Touch bindings are unchanged.
+
 ## Local commands
 
 Use Rust via rustup, Bun and SPIRV-Tools v2025.1. Start in this checkout.
