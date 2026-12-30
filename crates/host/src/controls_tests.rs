@@ -1,6 +1,44 @@
 use super::*;
 
 #[test]
+fn frame_dpad_reports_independent_edges_after_focus_loss() {
+    let mut gate = ready();
+    let mut hand = held();
+    let mut mask = 0;
+    for (key, _, button) in FRAME_DPAD {
+        assert_eq!(
+            key,
+            match button {
+                XrButton::DpadUp => "dpad_up",
+                XrButton::DpadDown => "dpad_down",
+                XrButton::DpadLeft => "dpad_left",
+                XrButton::DpadRight => "dpad_right",
+                _ => panic!("D-pad alias"),
+            }
+        );
+        let bit = button.bit();
+        assert_eq!(mask & bit, 0);
+        mask |= bit;
+        hand.buttons = bit;
+        gate.filter(0, &mut hand, u32::MAX);
+        assert_eq!(hand.buttons, bit);
+    }
+    assert_eq!(mask, 0b1111 << 6);
+    gate.interrupt();
+    hand.buttons = XrButton::DpadLeft.bit();
+    gate.filter(0, &mut hand, mask);
+    assert_eq!(hand.buttons, 0);
+    hand.buttons = XrButton::DpadLeft.bit() | XrButton::DpadUp.bit();
+    gate.filter(0, &mut hand, mask);
+    assert_eq!(hand.buttons, XrButton::DpadUp.bit());
+    hand.buttons = 0;
+    gate.filter(0, &mut hand, mask);
+    hand.buttons = mask;
+    gate.filter(0, &mut hand, mask);
+    assert_eq!(hand.buttons, mask);
+}
+
+#[test]
 fn frame_normal_pull_releases_and_requires_rearming_after_focus_loss() {
     let profiles = super::super::frame::FrameControllers::default();
     let view = profiles.clone();

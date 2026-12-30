@@ -38,6 +38,18 @@ pub(super) struct Rig {
     mouse: Option<POINT>,
     bookmark: Option<XrInput>,
 }
+#[test]
+fn script_keeps_frame_directions_separate() {
+    let mut rig = Rig::new();
+    for (key, _, button) in crate::controls::FRAME_DPAD {
+        rig.command(&["left", key, "on"]).unwrap();
+        assert_eq!(rig.input.hands[0].buttons, button.bit());
+        rig.command(&["left", key, "off"]).unwrap();
+        assert_eq!(rig.input.hands[0].buttons, 0);
+        assert!(rig.command(&["right", key, "on"]).is_err());
+    }
+}
+
 impl Rig {
     pub fn new() -> Self {
         let mut input = XrInput {
@@ -174,6 +186,11 @@ impl Rig {
                     "menu" => XrButton::Menu,
                     "primary" => XrButton::Primary,
                     "secondary" => XrButton::Secondary,
+                    key if i == 0 => crate::controls::FRAME_DPAD
+                        .iter()
+                        .find(|(name, _, _)| *name == key)
+                        .map(|&(_, _, button)| button)
+                        .ok_or("unknown button")?,
                     _ => return Err("unknown button".into()),
                 };
                 self.button(i, b, on);
